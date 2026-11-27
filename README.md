@@ -28,6 +28,7 @@ CRM web de CARPADIEM IBÉRICA S.L. para gestionar leads, presupuestos (con la pl
 | 18 | Finanzas: P&L por fecha de factura (lo facturado y lo que nos facturan cada mes), ingresos por categoría de producto (las del Excel contable: cada factura según su tipo y su descripción), costes variables y fijos, personal e intereses a mano, CAPEX con amortización desde la compra, EBITDA, EBIT, IS y beneficio neto | Hecha |
 | Revisión | Seguridad (SharePoint acotado a CARPA DIEM, solo Microsoft, facturas y numeración protegidas), cobros sin duplicar, banco más robusto, carga de datos compartida, código «CD 001/27» desde 2027, Finanzas/Banco/Gestoría solo administrador | Hecha |
 | Seguimiento | «Marcar como enviado» en la tarjeta Envío del presupuesto, con el día en que se envió (se puede corregir); si pasan los días de seguimiento (Ajustes) y sigue sin respuesta, sale un recordatorio en Inicio para escribir al cliente | Hecha |
+| Versiones | «Crear V02» ya no copia el Word: todas las versiones de un presupuesto usan el mismo Word y cada una guarda su PDF (V01, V02…). El PDF de otra versión no se pisa nunca | Hecha |
 
 ## Piezas
 

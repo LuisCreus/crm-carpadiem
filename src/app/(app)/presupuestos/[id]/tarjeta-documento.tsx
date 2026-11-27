@@ -41,6 +41,8 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
   const carpetaDesfasada = !p.carpeta_importada && p.sp_carpeta_ruta && !p.sp_carpeta_ruta.endsWith(carpetaEsperada);
 
   const tienePdf = (v: Version) => Boolean(v.pdf_item_id || v.pdf_storage);
+  // Las versiones nuevas no copian el Word: usan el mismo y solo cambia el PDF
+  const mismoWord = Boolean(ultima?.docx_item_id) && versiones.some((v) => v.version < ultima.version && v.docx_item_id === ultima.docx_item_id);
 
   async function ejecutar<T>(clave: string, fn: () => Promise<T>) {
     setOcupado(clave);
@@ -71,9 +73,11 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
     }
     const r = await ejecutar("version", () => crearVersionDocumento(p.id));
     if (!r.ok) return toast.error(r.error);
-    toast.success(`${vv(r.version)} creada ✓ · abriendo Word…`);
+    toast.success(r.mismoWord
+      ? `${vv(r.version)} creada ✓ · es el mismo Word: cámbialo y pulsa “Generar PDF”`
+      : `${vv(r.version)} creada ✓ · abriendo Word…`, { duration: 8000 });
     if (r.aviso) toast.warning(r.aviso, { duration: 15000 });
-    window.location.href = r.escritorio;
+    if (r.escritorio) window.location.href = r.escritorio;
   }
 
   async function pdf(forzar = false) {
@@ -166,7 +170,7 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold">{nombreUltima}</div>
           <div className="truncate text-[13px] text-muted-foreground">
-            {conWord ? `Plantilla ${p.plantilla === "neutra" ? "neutra" : "Carpa Diem"}` : sp?.configurado ? "Todavía sin Word" : "SharePoint sin configurar · puedes subir el PDF a mano"}
+            {conWord ? `Plantilla ${p.plantilla === "neutra" ? "neutra" : "Carpa Diem"}${mismoWord ? " · el mismo Word para todas las versiones" : ""}` : sp?.configurado ? "Todavía sin Word" : "SharePoint sin configurar · puedes subir el PDF a mano"}
           </div>
         </div>
       </div>
@@ -186,7 +190,7 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
             <Button variant="outline" disabled={ocupado !== null} onClick={() => pdf()}>{ocupado === "pdf" ? "Generando PDF…" : "Generar PDF"}</Button>
           </>
         )}
-        <Button variant="outline" disabled={ocupado !== null} onClick={nuevaVersion}>
+        <Button variant="outline" disabled={ocupado !== null} onClick={nuevaVersion} title="No se copia el Word: se usa el mismo y solo se genera un PDF nuevo">
           {ocupado === "version" ? "Creando…" : `Crear ${vv((ultima?.version ?? 0) + 1)}`}
         </Button>
         <Button variant="ghost" disabled={ocupado !== null} onClick={() => subirRef.current?.click()}>
@@ -201,7 +205,7 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
           <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-2.5 text-sm">
             <span className="w-9 font-semibold">{vv(v.version)}</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {v.pdf_generado_at ? `PDF ${formatoFecha(v.pdf_generado_at)}` : tienePdf(v) ? "PDF" : v.docx_item_id ? "Solo Word" : "Sin documento"}
+              {v.pdf_generado_at ? `PDF ${formatoFecha(v.pdf_generado_at)}` : tienePdf(v) ? "PDF" : v.docx_item_id ? "Falta generar el PDF" : "Sin documento"}
               {v.enviado_at && ` · enviada ${formatoFecha(v.enviado_at)}`}
             </span>
             <span>{formatoEuros(v.importe !== null ? Number(v.importe) : null)}</span>

@@ -14,7 +14,7 @@ import {
 import { leerImporte, rellenarControles } from "@/lib/word/controles";
 import { cargarDatosHoja, generarPdfHoja, nombreArchivoHoja } from "@/lib/hoja-montaje";
 import { codigoPresupuesto } from "@/lib/formato";
-import { nombreArchivoPresupuesto, rutaCarpetaCliente, textoFechaEvento, type PrecisionFecha } from "@/lib/negocio";
+import { nombreArchivoPresupuesto, rutaCarpetaCliente, rutaPdfVersion, textoFechaEvento, type PrecisionFecha } from "@/lib/negocio";
 
 export type Resultado<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -145,20 +145,43 @@ export async function crearDocumento(presupuestoId: string, origenId?: string): 
   });
 }
 
-// "Crear V02": copia el último Word como versión nueva
-export async function crearVersionDocumento(presupuestoId: string): Promise<Resultado<{ version: number; webUrl: string; escritorio: string; aviso?: string }>> {
-  return capturar(async () => {
+// Una versión que se quedó vacía se borra (borrar definitivamente solo lo puede el administrador: se hace como el CRM)
+async function borrarVersionVacia(presupuestoId: string, version: number) {
+  await crearClienteServicio().from("presupuesto_versiones").delete().eq("presupuesto_id", presupuestoId).eq("version", version);
+}
+
+// "Crear V02": la versión nueva usa el mismo Word que la anterior (no se copia: es al momento).
+// Se cambia ese Word y "Generar PDF" guarda el PDF con el número de la versión nueva.
+export async function crearVersionDocumento(presupuestoId: string): Promise<Resultado<{ version: number; webUrl: string; escritorio: string; mismoWord: boolean; aviso?: string }>> {
+  return capturar<{ version: number; webUrl: string; escritorio: string; mismoWord: boolean; aviso?: string }>(async () => {
     const { sb, p } = await contexto(presupuestoId);
-    const { data: ultima } = await sb.from("presupuesto_versiones").select("version, docx_item_id")
+    const { data: ultima } = await sb.from("presupuesto_versiones").select("version, docx_item_id, docx_ruta")
       .eq("presupuesto_id", p.id).not("docx_item_id", "is", null).order("version", { ascending: false }).limit(1).maybeSingle();
-    let base: Uint8Array;
-    let aviso: string | undefined;
-    if (ultima?.docx_item_id) base = await descargar(ultima.docx_item_id);
-    else {
-      const { docx, etiquetas } = await rellenarControles(await basePlantilla(p), valoresControles(p));
-      base = docx;
-      if (etiquetas.length) aviso = "No había Word de la versión anterior: he partido de la plantilla. Copia las partidas desde el PDF anterior.";
+
+    if (ultima?.docx_item_id) {
+      const word = await elementoPorId(ultima.docx_item_id);
+      if (!word) throw new Error("El Word ya no está en SharePoint (¿lo han movido o borrado?)");
+      const ruta = ultima.docx_ruta as string | null;
+      const { data: nueva, error } = await sb.rpc("nueva_version", { p_id: p.id });
+      if (error) throw new Error(error.message);
+      const version = nueva as number;
+      // El nombre de la versión es el de su PDF
+      const nombre = ruta
+        ? rutaPdfVersion(ruta, version, true).split("/").pop()!
+        : nombreArchivoPresupuesto(p.numero, nombreCliente(p), version, "pdf", p.anio);
+      const { error: e2 } = await sb.from("presupuesto_versiones")
+        .update({ docx_item_id: word.id, docx_url: word.webUrl, docx_ruta: ruta, nombre_archivo: nombre })
+        .eq("presupuesto_id", p.id).eq("version", version);
+      if (e2) {
+        await borrarVersionVacia(p.id, version);
+        throw new Error(e2.message);
+      }
+      return { ok: true, mismoWord: true, version, webUrl: word.webUrl, escritorio: ruta ? `ms-word:ofe|u|${await urlDirecta(ruta)}` : "" };
     }
+
+    // Presupuesto sin Word (p. ej. importado solo con su PDF): se parte de la plantilla
+    const { docx: base, etiquetas } = await rellenarControles(await basePlantilla(p), valoresControles(p));
+    const aviso = etiquetas.length ? "No había Word de la versión anterior: he partido de la plantilla. Copia las partidas desde el PDF anterior." : undefined;
 
     // Antes de crear la versión, comprobar que el nombre está libre (si falla no queda una versión vacía)
     const { ruta } = await asegurarCarpetaPresupuesto(sb, p);
@@ -172,10 +195,9 @@ export async function crearVersionDocumento(presupuestoId: string): Promise<Resu
     if (error) throw new Error(error.message);
     try {
       const subido = await subirWord(sb, p, ruta, nueva as number, base);
-      return { ok: true, aviso, version: nueva as number, webUrl: subido.webUrl, escritorio: subido.escritorio };
+      return { ok: true, mismoWord: false, aviso, version: nueva as number, webUrl: subido.webUrl, escritorio: subido.escritorio };
     } catch (e) {
-      // Borrar la versión vacía (borrar definitivamente solo lo puede el administrador: se hace como el CRM)
-      await crearClienteServicio().from("presupuesto_versiones").delete().eq("presupuesto_id", p.id).eq("version", nueva as number);
+      await borrarVersionVacia(p.id, nueva as number);
       throw e;
     }
   });
@@ -185,18 +207,26 @@ export async function crearVersionDocumento(presupuestoId: string): Promise<Resu
 export async function generarPdf(presupuestoId: string, forzar = false): Promise<Resultado<{ esperar?: boolean; total: number | null; reservaPct: number | null; version: number }>> {
   return capturar<{ esperar?: boolean; total: number | null; reservaPct: number | null; version: number }>(async () => {
     const { sb, p } = await contexto(presupuestoId);
-    const { data: v } = await sb.from("presupuesto_versiones").select("version, docx_item_id, docx_ruta")
-      .eq("presupuesto_id", p.id).not("docx_item_id", "is", null).order("version", { ascending: false }).limit(1).maybeSingle();
+    const { data: todas } = await sb.from("presupuesto_versiones").select("version, docx_item_id, docx_ruta, pdf_item_id")
+      .eq("presupuesto_id", p.id).order("version", { ascending: false });
+    const v = (todas ?? []).find((x) => x.docx_item_id);
     if (!v?.docx_item_id) throw new Error("Primero hay que crear el Word");
+    // El Word puede ser el mismo de una versión anterior: el PDF lleva el número de la suya
+    const compartido = (todas ?? []).some((x) => x.version < v.version && x.docx_item_id === v.docx_item_id);
 
     const item = await elementoPorId(v.docx_item_id);
     if (!item) throw new Error("El Word ya no está en SharePoint (¿lo han movido o borrado?)");
     const segundos = (Date.now() - new Date(item.lastModifiedDateTime).getTime()) / 1000;
     if (!forzar && segundos < 20) return { ok: true, esperar: true, total: null, reservaPct: null, version: v.version };
 
-    const [pdf, docx] = await Promise.all([descargarComoPdf(item.id), descargar(item.id)]);
-    const rutaPdf = (v.docx_ruta as string | null)?.replace(/\.docx$/i, ".pdf")
-      ?? `${rutaReal(rutaCarpetaCliente(p.fecha_precision, p.fecha_evento, nombreCliente(p)))}/${nombreArchivoPresupuesto(p.numero, nombreCliente(p), v.version, "pdf", p.anio)}`;
+    const rutaPdf = v.docx_ruta
+      ? rutaPdfVersion(v.docx_ruta as string, v.version, compartido)
+      : `${rutaReal(rutaCarpetaCliente(p.fecha_precision, p.fecha_evento, nombreCliente(p)))}/${nombreArchivoPresupuesto(p.numero, nombreCliente(p), v.version, "pdf", p.anio)}`;
+    const [pdf, docx, yaHay] = await Promise.all([descargarComoPdf(item.id), descargar(item.id), elementoPorRuta(rutaPdf)]);
+    // El PDF de otra versión (quizá ya enviado al cliente) no se pisa nunca
+    if (yaHay && (todas ?? []).some((x) => x.version !== v.version && x.pdf_item_id === yaHay.id)) {
+      throw new Error(`"${rutaPdf.split("/").pop()}" es el PDF de otra versión: no lo sustituyo.`);
+    }
     const subido = await subir(rutaPdf, pdf, TIPO_PDF);
     const { total, reservaPct } = await leerImporte(docx);
     const { error } = await sb.from("presupuesto_versiones")

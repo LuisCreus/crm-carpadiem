@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   avisarSeguro, diaSemana, estadoPago, fechaLimiteSeguro, importeReserva, leerFechaAprox, limpiarNombre,
-  nombreArchivoPresupuesto, nombreHojaMontaje, rutaCarpetaCliente, textoFechaEvento,
+  nombreArchivoPresupuesto, nombreHojaMontaje, rutaCarpetaCliente, rutaPdfVersion, textoFechaEvento,
 } from "../negocio";
 
 describe("nombres de carpetas", () => {
@@ -35,6 +35,19 @@ describe("nombres de archivos", () => {
     expect(nombreArchivoPresupuesto(78, "Carlota Durán", 1, "pdf")).toBe("PRESUPUESTO CD 078 CARLOTA DURÁN V01.pdf");
     expect(nombreArchivoPresupuesto(78, "Carlota Durán", 2, "docx")).toBe("PRESUPUESTO CD 078 CARLOTA DURÁN V02.docx");
     expect(nombreArchivoPresupuesto(13, "ana", 10, "pdf")).toBe("PRESUPUESTO CD 013 ANA V10.pdf");
+  });
+
+  it("PDF de una versión nueva: mismo Word que la anterior, pero con el número de su versión", () => {
+    const carpeta = "CARPA DIEM/01. CLIENTES/2027/05. MAYO/29-05 MONTSE";
+    const word = `${carpeta}/PRESUPUESTO CD 078 MONTSE V01.docx`;
+    expect(rutaPdfVersion(word, 1, false)).toBe(`${carpeta}/PRESUPUESTO CD 078 MONTSE V01.pdf`);
+    expect(rutaPdfVersion(word, 2, true)).toBe(`${carpeta}/PRESUPUESTO CD 078 MONTSE V02.pdf`);
+    expect(rutaPdfVersion(word, 10, true)).toBe(`${carpeta}/PRESUPUESTO CD 078 MONTSE V10.pdf`);
+    // Con el año en el código (desde 2027) y partiendo del Word de la V02
+    expect(rutaPdfVersion("C/PRESUPUESTO CD 001-27 ANA V02.docx", 3, true)).toBe("C/PRESUPUESTO CD 001-27 ANA V03.pdf");
+    // Un Word con otro nombre (importado): el propio conserva su nombre; el compartido añade la versión
+    expect(rutaPdfVersion("C/PRESU FELIPE IV.docx", 1, false)).toBe("C/PRESU FELIPE IV.pdf");
+    expect(rutaPdfVersion("C/PRESU FELIPE IV.docx", 2, true)).toBe("C/PRESU FELIPE IV V02.pdf");
   });
 
   it("hoja de montaje", () => {

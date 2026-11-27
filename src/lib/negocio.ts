@@ -125,6 +125,16 @@ export function nombreArchivoPresupuesto(numero: number, cliente: string, versio
   return `PRESUPUESTO ${codigoArchivo(numero, anio)} ${mayusculas(cliente)} V${dos(version)}.${extension}`;
 }
 
+// Ruta del PDF de una versión. Las versiones nuevas usan el mismo Word que la anterior (no se
+// copia): el PDF lleva entonces el número de SU versión, para no pisar el de la anterior.
+//   Word propio:     ".../PRESUPUESTO CD 078 MONTSE V01.docx"  → ".../PRESUPUESTO CD 078 MONTSE V01.pdf"
+//   Word compartido: ese mismo Word, para la versión 2          → ".../PRESUPUESTO CD 078 MONTSE V02.pdf"
+export function rutaPdfVersion(rutaDocx: string, version: number, wordCompartido: boolean): string {
+  const base = rutaDocx.replace(/\.docx$/i, "");
+  if (!wordCompartido) return `${base}.pdf`;
+  return `${base.replace(/\s+V\d{1,2}$/i, "")} V${dos(version)}.pdf`;
+}
+
 // HOJA DE MONTAJE CD 078 CARLOTA DURÁN.pdf
 export function nombreHojaMontaje(numero: number, cliente: string, anio?: number | null): string {
   return `HOJA DE MONTAJE ${codigoArchivo(numero, anio)} ${mayusculas(cliente)}.pdf`;
