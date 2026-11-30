@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  calcularAvisos, controlMaterial, numerosPeriodo, rangoOcupacion, reservas, semanaDe, solapesMaterial,
-  type EventoAvisos,
+  GRUPOS_AVISOS, agruparAvisos, calcularAvisos, controlMaterial, numerosPeriodo, rangoOcupacion, reservas, semanaDe, solapesMaterial,
+  type EventoAvisos, type TipoAviso,
 } from "../operativa";
 
 describe("control de material", () => {
@@ -221,5 +221,65 @@ describe("recordatorios de leads", () => {
       lead({ id: "ganado", estado: "ganado", seguimiento_desde: "2026-10-01T09:00:00Z" }),
     ] }, ajustes);
     expect(a.filter((x) => x.tipo === "lead_parado").map((x) => x.leadId)).toEqual(["parado"]);
+  });
+});
+
+describe("avisos de Inicio: categorías y «Quitar»", () => {
+  const ajustes = { diasSeguimiento: 7, diasLimiteSeguro: 10, diasAvisoSeguro: 3 };
+  const lead = (x: Record<string, unknown>) => ({ id: "l", cliente_nombre: "Catering La Blonda", estado: "interesado", proxima_accion_fecha: null, proxima_accion_texto: null, ...x });
+
+  it("cada tipo de aviso está en una categoría y solo en una (si no, el aviso no saldría en Inicio)", () => {
+    // Si se añade un tipo nuevo, este objeto deja de compilar hasta que se apunta aquí… y en su grupo
+    const todos: Record<TipoAviso, true> = {
+      seguimiento: true, accion_lead: true, reunion: true, lead_parado: true, montaje: true, desmontaje: true,
+      seguro: true, cobro: true, factura: true, factura_cobro: true, pago: true,
+    };
+    const enGrupos = GRUPOS_AVISOS.flatMap((g) => g.tipos);
+    expect([...enGrupos].sort()).toEqual(Object.keys(todos).sort());
+    expect(new Set(enGrupos).size).toBe(enGrupos.length);
+  });
+
+  it("agrupa en el orden del menú, cuenta los urgentes y no enseña categorías vacías", () => {
+    const avisos = calcularAvisos("2026-11-12", {
+      presupuestos: [{ id: "p1", codigo: "CD 078", cliente: "Montse", estado: "pendiente", enviado_at: "2026-11-01T10:00:00Z", seguimiento_desde: "2026-11-01T10:00:00Z" }],
+      eventos: [],
+      leads: [
+        lead({ id: "parado", seguimiento_desde: "2026-11-04T09:00:00Z" }),
+        lead({ id: "accion", proxima_accion_fecha: "2026-11-10", proxima_accion_texto: "Llamar", seguimiento_desde: "2026-11-11T09:00:00Z" }),
+      ],
+      gastos: [{ id: "g1", proveedor: "Safara", total: 665.5, vencimiento: "2026-11-01", estado: "pendiente" }],
+    }, ajustes);
+    const grupos = agruparAvisos(avisos);
+    expect(grupos.map((g) => [g.clave, g.avisos.length, g.urgentes])).toEqual([["leads", 2, 1], ["presupuestos", 1, 1], ["pagos", 1, 1]]);
+    expect(grupos.reduce((n, g) => n + g.avisos.length, 0)).toBe(avisos.length);
+  });
+
+  it("la clave de un aviso no cambia de un día para otro, pero sí cuando cambia la situación", () => {
+    const con = (hoy: string, desde: string) => calcularAvisos(hoy, { presupuestos: [], eventos: [], leads: [lead({ id: "l1", seguimiento_desde: desde })] }, ajustes).map((x) => x.clave);
+    // El mismo aviso, visto dos días distintos: misma clave (si se quitó, sigue quitado)
+    expect(con("2026-11-12", "2026-11-04T09:00:00Z")).toEqual(["lead_parado:l1:2026-11-11"]);
+    expect(con("2026-11-20", "2026-11-04T09:00:00Z")).toEqual(["lead_parado:l1:2026-11-11"]);
+    // Hubo un avance el día 13 y vuelve a pararse: es un aviso nuevo y vuelve a salir
+    expect(con("2026-11-21", "2026-11-13T09:00:00Z")).toEqual(["lead_parado:l1:2026-11-20"]);
+  });
+
+  it("todas las claves de una misma pantalla son distintas", () => {
+    const evento = { cliente: "C", estado: "activo", modalidad: "confirmado" as const, fecha_precision: "dia" as const, fecha_fin: null, ubicacion: null, cobrado: 0 };
+    const avisos = calcularAvisos("2026-11-12", {
+      presupuestos: [], leads: [lead({ id: "l1", proxima_accion_fecha: "2026-11-12", reunion_at: "2026-11-13T10:00:00Z", seguimiento_desde: "2026-11-01T09:00:00Z" })],
+      eventos: [
+        { ...evento, id: "e1", fecha_inicio: "2026-11-14", montaje_inicio: "2026-11-13T09:00:00Z", desmontaje_inicio: "2026-11-15T09:00:00Z", importe: 1000 },
+        { ...evento, id: "e2", fecha_inicio: "2026-11-01", montaje_inicio: null, desmontaje_inicio: null, importe: 1000 },
+      ],
+      facturas: [
+        { id: "f1", evento_id: "e1", tipo: "reserva", estado: "prevista", importe: 300, codigo: null, fecha_emision: null },
+        { id: "f2", evento_id: "e1", tipo: "resto", estado: "prevista", importe: 700, codigo: null, fecha_emision: null },
+        { id: "f3", evento_id: "e2", tipo: "resto", estado: "emitida", importe: 1000, codigo: "CD 2026/40", fecha_emision: "2026-10-01", correo_preparado_at: null },
+        { id: "f4", evento_id: "e2", tipo: "otra", estado: "emitida", importe: 50, codigo: "CD 2026/41", fecha_emision: "2026-10-01", correo_preparado_at: "2026-10-02T10:00:00Z" },
+      ],
+    }, { ...ajustes, diasAvisoResto: 7, diasAvisoCobroFactura: 15 });
+    const claves = avisos.map((x) => x.clave);
+    expect(claves.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(claves).size).toBe(claves.length);
   });
 });

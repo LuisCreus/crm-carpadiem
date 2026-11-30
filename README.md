@@ -29,6 +29,7 @@ CRM web de CARPADIEM IBÉRICA S.L. para gestionar leads, presupuestos (con la pl
 | Revisión | Seguridad (SharePoint acotado a CARPA DIEM, solo Microsoft, facturas y numeración protegidas), cobros sin duplicar, banco más robusto, carga de datos compartida, código «CD 001/27» desde 2027, Finanzas/Banco/Gestoría solo administrador | Hecha |
 | Seguimiento | «Marcar como enviado» en la tarjeta Envío del presupuesto, con el día en que se envió (se puede corregir); si pasan los días de seguimiento (Ajustes) y sigue sin respuesta, sale un recordatorio en Inicio para escribir al cliente | Hecha |
 | Versiones | «Crear V02» ya no copia el Word: todas las versiones de un presupuesto usan el mismo Word y cada una guarda su PDF (V01, V02…). El PDF de otra versión no se pisa nunca | Hecha |
+| Avisos de Inicio | Los avisos salen agrupados por categorías que se despliegan (leads, presupuestos, montajes y eventos, facturas y cobros, pagos a proveedores). Cada aviso se puede «Quitar» (deja de salir para todo el equipo y se recupera desde «Quitados») y la próxima acción de un lead se marca como «Hecho» | Hecha |
 
 ## Piezas
 

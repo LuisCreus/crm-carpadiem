@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Mail, Phone } from "lucide-react";
+import { ChevronRight, Mail, Phone, X } from "lucide-react";
 import { Etiqueta, CLASE_CONFIRMADO, CLASE_SEGURO } from "@/components/etiqueta-estado";
 import { Button } from "@/components/ui/button";
 import { useTablaEnVivo } from "@/hooks/use-tabla-en-vivo";
@@ -12,7 +12,8 @@ import { uno } from "@/lib/datos/tipos";
 import { formatoEuros, formatoFecha, hoyMadrid } from "@/lib/formato";
 import { MESES, type EstadoPresupuesto, type PrecisionFecha } from "@/lib/negocio";
 import { crearClienteNavegador } from "@/lib/supabase/client";
-import { calcularAvisos, numerosPeriodo, reservas, type Aviso, type TipoAviso } from "@/lib/operativa";
+import { leerTodo } from "@/lib/supabase/leer-todo";
+import { agruparAvisos, calcularAvisos, numerosPeriodo, reservas, type Aviso, type TipoAviso } from "@/lib/operativa";
 import { cn } from "@/lib/utils";
 
 const TIPOS: Record<TipoAviso, { texto: string; clase: string }> = {
@@ -31,15 +32,61 @@ const TIPOS: Record<TipoAviso, { texto: string; clase: string }> = {
 
 type Datos = {
   avisos: Aviso[];
+  ocultos: string[]; // claves de los avisos que alguien ha quitado
   proximos: { id: string; cliente: string; tipo: string | null; material: string | null; lugar: string; fecha: string; precision: PrecisionFecha; modalidad: "confirmado" | "seguro" }[];
   presupuestos: { estado: EstadoPresupuesto; enviado_at: string | null; importe: number | null; reserva_pct: number | null; cobrado: number }[];
   telefonos: Record<string, { tel: string | null; email: string | null }>;
 };
 
+// Qué grupos de avisos están desplegados: se recuerda en este dispositivo
+const GRUPOS_ABIERTOS = "inicio-grupos-abiertos";
+function leerAbiertos(): Record<string, boolean> {
+  try {
+    return JSON.parse(window.localStorage.getItem(GRUPOS_ABIERTOS) ?? "{}") as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+
+function FilaAviso({ a, hoy, contacto, acciones, final, apagado }: {
+  a: Aviso; hoy: string; contacto?: { tel: string | null; email: string | null }; acciones?: ReactNode; final?: ReactNode; apagado?: boolean;
+}) {
+  return (
+    <li className={cn("flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t px-5 py-3", apagado && "opacity-70")}>
+      <Etiqueta className={TIPOS[a.tipo].clase}>{TIPOS[a.tipo].texto}</Etiqueta>
+      <Link href={a.href} className="min-w-0 flex-1 basis-48">
+        <div className="text-sm font-medium text-foreground">{a.titulo}</div>
+        <div className="text-[13px] text-muted-foreground">{a.detalle}</div>
+      </Link>
+      <span className={cn("text-[13px] whitespace-nowrap", a.urgente && !apagado ? "font-medium text-[#B0302A]" : "text-muted-foreground")}>
+        {a.fecha === hoy ? "Hoy" : formatoFecha(a.fecha)}
+      </span>
+      <span className="flex items-center">
+        {acciones}
+        {contacto?.tel && <Button variant="ghost" size="icon-sm" aria-label={`Llamar a ${a.titulo}`} render={<a href={`tel:${contacto.tel}`} />}><Phone className="size-3.5" aria-hidden /></Button>}
+        {contacto?.email && <Button variant="ghost" size="icon-sm" aria-label={`Escribir a ${a.titulo}`} render={<a href={`mailto:${contacto.email}`} />}><Mail className="size-3.5" aria-hidden /></Button>}
+        {final}
+      </span>
+    </li>
+  );
+}
+
 export function Inicio() {
   const listas = useListas();
   const hoy = hoyMadrid();
   const [periodo, setPeriodo] = useState<"mes" | "anio">("mes");
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>(leerAbiertos);
+  const [verQuitados, setVerQuitados] = useState(false);
+
+  function alternar(grupo: string) {
+    const nuevo = { ...abiertos, [grupo]: !abiertos[grupo] };
+    setAbiertos(nuevo);
+    try {
+      window.localStorage.setItem(GRUPOS_ABIERTOS, JSON.stringify(nuevo));
+    } catch {
+      // Sin almacenamiento (ventana privada): simplemente no se recuerda
+    }
+  }
 
   // El lead sigue vivo: el recordatorio vuelve a salir dentro de una semana si no cambia nada
   async function leadSigue(id: string) {
@@ -56,9 +103,9 @@ export function Inicio() {
   }
 
   const { datos, cargando, error, recargar } = useTablaEnVivo<Datos>(
-    ["presupuestos", "eventos", "cobros", "leads", "clientes", "ajustes", "facturas", "facturas_recibidas"],
+    ["presupuestos", "eventos", "cobros", "leads", "clientes", "ajustes", "facturas", "facturas_recibidas", "avisos_ocultos"],
     async (sb) => {
-      const [pr, ev, co, le, aj, fa, ga] = await Promise.all([
+      const [pr, ev, co, le, aj, fa, ga, ocultos] = await Promise.all([
         sb.from("presupuestos").select("id, codigo, anio, estado, enviado_at, seguimiento_desde, importe, reserva_pct, cliente_id, cliente:clientes(nombre)").is("deleted_at", null),
         sb.from("eventos").select("id, presupuesto_id, cliente_id, estado, modalidad, fecha_precision, fecha_inicio, fecha_fin, montaje_inicio, desmontaje_inicio, importe, ubicacion, provincia, material, tipo_evento, es_larga_duracion, cuota_mensual, cuotas, cliente:clientes(nombre)")
           .is("deleted_at", null),
@@ -68,6 +115,9 @@ export function Inicio() {
         // Las pagadas solo hacen falta para contar las mensualidades ya facturadas
         sb.from("facturas").select("id, evento_id, tipo, estado, importe, codigo, fecha_emision, correo_preparado_at").is("deleted_at", null).or("estado.neq.pagada,tipo.eq.mensualidad"),
         sb.from("facturas_recibidas").select("id, total, vencimiento, estado, proveedor:proveedores(nombre)").is("deleted_at", null).eq("estado", "pendiente"),
+        // Avisos quitados: si no se pueden leer, se enseñan todos los avisos (mejor de más que de menos)
+        leerTodo<{ clave: string }>((desde, hasta) => sb.from("avisos_ocultos").select("clave").order("clave").range(desde, hasta))
+          .then((filas) => filas.map((f) => f.clave), () => [] as string[]),
       ]);
       const fallo = [pr, ev, co, le, aj, fa, ga].find((r) => r.error);
       if (fallo?.error) throw new Error(fallo.error.message);
@@ -111,11 +161,39 @@ export function Inicio() {
       const telefonos: Datos["telefonos"] = {};
       for (const p of presupuestos) telefonos[`/presupuestos/${p.id}`] = porCliente[p.cliente_id];
       for (const e of eventos) telefonos[`/eventos/${e.id}`] = porCliente[e.cliente_id];
-      return [{ avisos, proximos, presupuestos, telefonos }];
+      return [{ avisos, ocultos, proximos, presupuestos, telefonos }];
     },
   );
 
   const d = datos[0];
+  // Los avisos quitados no salen (los ve todo el equipo igual); el resto, por categorías
+  const quitadas = new Set(d?.ocultos ?? []);
+  const visibles = (d?.avisos ?? []).filter((a) => !quitadas.has(a.clave));
+  const quitados = (d?.avisos ?? []).filter((a) => quitadas.has(a.clave));
+  const grupos = agruparAvisos(visibles);
+
+  async function recuperar(claveAviso: string) {
+    const { error } = await crearClienteNavegador().from("avisos_ocultos").delete().eq("clave", claveAviso);
+    if (error) return void toast.error(error.message);
+    void recargar();
+  }
+
+  // Quitar un aviso: deja de salir para todos. Vuelve solo si la situación cambia (otra fecha, otro seguimiento…)
+  async function quitar(a: Aviso) {
+    const { error } = await crearClienteNavegador().from("avisos_ocultos").upsert({ clave: a.clave }, { onConflict: "clave", ignoreDuplicates: true });
+    if (error) return void toast.error(error.message);
+    toast.success("Aviso quitado ✓", { action: { label: "Deshacer", onClick: () => void recuperar(a.clave) } });
+    void recargar();
+  }
+
+  // La próxima acción del lead ya está hecha: se borra y el lead cuenta como «con avances» desde hoy
+  async function accionHecha(id: string) {
+    const { error } = await crearClienteNavegador().from("leads")
+      .update({ proxima_accion_fecha: null, proxima_accion_texto: null, seguimiento_desde: new Date().toISOString() }).eq("id", id);
+    if (error) toast.error(error.message);
+    else toast.success("Hecho ✓ · Te lo recuerdo en una semana si el lead no avanza");
+  }
+
   const clave = periodo === "mes" ? hoy.slice(0, 7) : hoy.slice(0, 4);
   const numeros = d ? numerosPeriodo(d.presupuestos, clave) : null;
   const res = d ? reservas(d.presupuestos) : null;
@@ -126,7 +204,7 @@ export function Inicio() {
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <section className="rounded-xl border bg-card py-2" aria-labelledby="h-hoy">
           <h2 id="h-hoy" className="mx-5 mt-3 mb-2 text-[15px] font-semibold">
-            Hoy y esta semana {d && d.avisos.length > 0 && <span className="ml-1 text-muted-foreground">({d.avisos.length})</span>}
+            Hoy y esta semana {visibles.length > 0 && <span className="ml-1 text-muted-foreground">({visibles.length})</span>}
           </h2>
           {cargando && <p className="px-5 py-4 text-sm text-muted-foreground">Cargando…</p>}
           {error && (
@@ -134,34 +212,66 @@ export function Inicio() {
               No se han podido cargar los avisos ({error}). <button type="button" className="underline" onClick={() => void recargar()}>Reintentar</button>
             </p>
           )}
-          {d && d.avisos.length === 0 && <p className="px-5 py-6 text-sm text-muted-foreground">Nada pendiente. ✓</p>}
-          <ul>
-            {d?.avisos.map((a, i) => {
-              const contacto = d.telefonos[a.href];
-              return (
-                <li key={i} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t px-5 py-3">
-                  <Etiqueta className={TIPOS[a.tipo].clase}>{TIPOS[a.tipo].texto}</Etiqueta>
-                  <Link href={a.href} className="min-w-0 flex-1 basis-48">
-                    <div className="text-sm font-medium text-foreground">{a.titulo}</div>
-                    <div className="text-[13px] text-muted-foreground">{a.detalle}</div>
-                  </Link>
-                  <span className={cn("text-[13px] whitespace-nowrap", a.urgente ? "font-medium text-[#B0302A]" : "text-muted-foreground")}>
-                    {a.fecha === hoy ? "Hoy" : formatoFecha(a.fecha)}
-                  </span>
-                  <span className="flex">
-                    {a.leadId && (
-                      <Button variant="outline" size="sm" className="mr-1" onClick={() => void leadSigue(a.leadId!)}>Seguimos en contacto</Button>
-                    )}
-                    {a.presupuestoId && (
-                      <Button variant="outline" size="sm" className="mr-1" onClick={() => void seguimientoHecho(a.presupuestoId!)}>Ya le he escrito</Button>
-                    )}
-                    {contacto?.tel && <Button variant="ghost" size="icon-sm" aria-label={`Llamar a ${a.titulo}`} render={<a href={`tel:${contacto.tel}`} />}><Phone className="size-3.5" aria-hidden /></Button>}
-                    {contacto?.email && <Button variant="ghost" size="icon-sm" aria-label={`Escribir a ${a.titulo}`} render={<a href={`mailto:${contacto.email}`} />}><Mail className="size-3.5" aria-hidden /></Button>}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          {d && visibles.length === 0 && <p className="px-5 py-6 text-sm text-muted-foreground">Nada pendiente. ✓</p>}
+          {grupos.map((g) => {
+            const abierto = Boolean(abiertos[g.clave]);
+            return (
+              <div key={g.clave} className="border-t">
+                <button type="button" aria-expanded={abierto} onClick={() => alternar(g.clave)}
+                  className="flex w-full items-center gap-2.5 px-5 py-3 text-left hover:bg-muted/40">
+                  <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", abierto && "rotate-90")} aria-hidden />
+                  <span className="text-sm font-medium">{g.nombre}</span>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{g.avisos.length}</span>
+                  <span className="flex-1" />
+                  {g.urgentes > 0 && (
+                    <span className="text-[13px] font-medium text-[#B0302A]">{g.urgentes} {g.urgentes === 1 ? "urgente" : "urgentes"}</span>
+                  )}
+                </button>
+                {abierto && (
+                  <ul className="bg-muted/20">
+                    {g.avisos.map((a) => (
+                      <FilaAviso key={a.clave} a={a} hoy={hoy} contacto={d?.telefonos[a.href]}
+                        acciones={
+                          <>
+                            {a.tipo === "lead_parado" && a.leadId && (
+                              <Button variant="outline" size="sm" className="mr-1 bg-card" onClick={() => void leadSigue(a.leadId!)}>Seguimos en contacto</Button>
+                            )}
+                            {a.tipo === "accion_lead" && a.leadId && (
+                              <Button variant="outline" size="sm" className="mr-1 bg-card" onClick={() => void accionHecha(a.leadId!)}>Hecho</Button>
+                            )}
+                            {a.tipo === "seguimiento" && a.presupuestoId && (
+                              <Button variant="outline" size="sm" className="mr-1 bg-card" onClick={() => void seguimientoHecho(a.presupuestoId!)}>Ya le he escrito</Button>
+                            )}
+                          </>
+                        }
+                        final={
+                          <Button variant="ghost" size="sm" title="Quitar este aviso (se puede recuperar en «Quitados»)" onClick={() => void quitar(a)}>
+                            <X className="size-3.5" aria-hidden /> Quitar
+                          </Button>
+                        } />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+          {quitados.length > 0 && (
+            <div className="border-t">
+              <button type="button" aria-expanded={verQuitados} onClick={() => setVerQuitados(!verQuitados)}
+                className="flex w-full items-center gap-2.5 px-5 py-2.5 text-left text-[13px] text-muted-foreground hover:bg-muted/40">
+                <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", verQuitados && "rotate-90")} aria-hidden />
+                Quitados ({quitados.length})
+              </button>
+              {verQuitados && (
+                <ul>
+                  {quitados.map((a) => (
+                    <FilaAviso key={a.clave} a={a} hoy={hoy} apagado
+                      final={<Button variant="outline" size="sm" onClick={() => void recuperar(a.clave)}>Recuperar</Button>} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="rounded-xl border bg-card py-2" aria-labelledby="h-prox">

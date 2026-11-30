@@ -125,7 +125,27 @@ function cantidadDe(e: EventoOcupacion, inventarioId: string) {
 // ---------------------------------------------------------------------
 
 export type TipoAviso = "seguimiento" | "accion_lead" | "reunion" | "lead_parado" | "montaje" | "desmontaje" | "seguro" | "cobro" | "factura" | "factura_cobro" | "pago";
-export type Aviso = { tipo: TipoAviso; fecha: string; titulo: string; detalle: string; href: string; urgente: boolean; presupuestoId?: string; leadId?: string };
+// clave: identifica el aviso (tipo + registro + fecha). Sirve para «Quitar» un aviso de Inicio: si la
+// situación cambia (otra fecha, otro seguimiento…), la clave es otra y el aviso vuelve a salir.
+export type Aviso = { clave: string; tipo: TipoAviso; fecha: string; titulo: string; detalle: string; href: string; urgente: boolean; presupuestoId?: string; leadId?: string };
+
+// Categorías de Inicio (en el orden del menú): los avisos salen agrupados y cada grupo se despliega
+export const GRUPOS_AVISOS: { clave: string; nombre: string; tipos: TipoAviso[] }[] = [
+  { clave: "leads", nombre: "Leads", tipos: ["reunion", "accion_lead", "lead_parado"] },
+  { clave: "presupuestos", nombre: "Presupuestos", tipos: ["seguimiento"] },
+  { clave: "eventos", nombre: "Montajes y eventos", tipos: ["montaje", "desmontaje", "seguro"] },
+  { clave: "facturas", nombre: "Facturas y cobros", tipos: ["factura", "factura_cobro", "cobro"] },
+  { clave: "pagos", nombre: "Pagos a proveedores", tipos: ["pago"] },
+];
+export type GrupoAvisos = { clave: string; nombre: string; avisos: Aviso[]; urgentes: number };
+export function agruparAvisos(avisos: Aviso[]): GrupoAvisos[] {
+  return GRUPOS_AVISOS
+    .map((g) => {
+      const lista = avisos.filter((a) => g.tipos.includes(a.tipo));
+      return { clave: g.clave, nombre: g.nombre, avisos: lista, urgentes: lista.filter((a) => a.urgente).length };
+    })
+    .filter((g) => g.avisos.length > 0);
+}
 
 export type PresupuestoAvisos = {
   id: string; codigo: string; cliente: string; estado: EstadoPresupuesto; enviado_at: string | null;
@@ -174,7 +194,7 @@ export function calcularAvisos(
         // Enviado y sin novedades desde ese día: "Enviado el 17/11 · sin respuesta"
         const enviado = p.estado === "pendiente" && diaDe(p.enviado_at) === desde;
         avisos.push({
-          tipo: "seguimiento", fecha: toca, titulo: `${p.codigo} · ${p.cliente}`, href: `/presupuestos/${p.id}`, urgente: true, presupuestoId: p.id,
+          clave: `seguimiento:${p.id}:${toca}`, tipo: "seguimiento", fecha: toca, titulo: `${p.codigo} · ${p.cliente}`, href: `/presupuestos/${p.id}`, urgente: true, presupuestoId: p.id,
           detalle: enviado
             ? `Enviado el ${formatoCorto(desde)} · sin respuesta · escribe al cliente`
             : `${p.estado === "borrador" ? "Borrador" : "Pendiente"} sin cambios desde el ${formatoCorto(desde)} · escribe al cliente`,
@@ -186,7 +206,7 @@ export function calcularAvisos(
     if (p.estado !== "pendiente" || !p.enviado_at) continue;
     const toca = sumarDias(diaDe(p.enviado_at)!, ajustes.diasSeguimiento);
     if (toca <= hoy) {
-      avisos.push({ tipo: "seguimiento", fecha: toca, titulo: `${p.codigo} · ${p.cliente}`, detalle: `Enviado el ${formatoCorto(diaDe(p.enviado_at)!)} · sin respuesta`, href: `/presupuestos/${p.id}`, urgente: true });
+      avisos.push({ clave: `seguimiento:${p.id}:${toca}`, tipo: "seguimiento", fecha: toca, titulo: `${p.codigo} · ${p.cliente}`, detalle: `Enviado el ${formatoCorto(diaDe(p.enviado_at)!)} · sin respuesta`, href: `/presupuestos/${p.id}`, urgente: true, presupuestoId: p.id });
     }
   }
 
@@ -197,7 +217,7 @@ export function calcularAvisos(
     if (dia < hoy || dia > sumarDias(hoy, 7)) continue;
     const hora = new Date(l.reunion_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
     avisos.push({
-      tipo: "reunion", fecha: dia, titulo: `Reunión con ${l.cliente_nombre}`, href: "/leads", urgente: dia <= sumarDias(hoy, 1),
+      clave: `reunion:${l.id}:${dia}`, tipo: "reunion", fecha: dia, titulo: `Reunión con ${l.cliente_nombre}`, href: "/leads", urgente: dia <= sumarDias(hoy, 1), leadId: l.id,
       detalle: `${dia === hoy ? "Hoy" : dia === sumarDias(hoy, 1) ? "Mañana" : formatoCorto(dia)} a las ${hora}${l.contacto_nombre ? ` · ${l.contacto_nombre}` : ""}`,
     });
   }
@@ -210,7 +230,7 @@ export function calcularAvisos(
     const toca = sumarDias(desde, ajustes.diasSeguimiento);
     if (toca > hoy) continue;
     avisos.push({
-      tipo: "lead_parado", fecha: toca, titulo: l.cliente_nombre, href: "/leads", urgente: false, leadId: l.id,
+      clave: `lead_parado:${l.id}:${toca}`, tipo: "lead_parado", fecha: toca, titulo: l.cliente_nombre, href: "/leads", urgente: false, leadId: l.id,
       detalle: `Sin avances desde el ${formatoCorto(desde)}: ¿sigue adelante o se ha caído?`,
     });
   }
@@ -218,30 +238,30 @@ export function calcularAvisos(
   // Próximas acciones de leads, vencidas o de esta semana
   for (const l of datos.leads) {
     if (!l.proxima_accion_fecha || ["ganado", "perdido"].includes(l.estado) || l.proxima_accion_fecha > finSemana) continue;
-    avisos.push({ tipo: "accion_lead", fecha: l.proxima_accion_fecha, titulo: l.cliente_nombre, detalle: l.proxima_accion_texto || "Próxima acción", href: "/leads", urgente: l.proxima_accion_fecha <= hoy });
+    avisos.push({ clave: `accion_lead:${l.id}:${l.proxima_accion_fecha}`, tipo: "accion_lead", fecha: l.proxima_accion_fecha, titulo: l.cliente_nombre, detalle: l.proxima_accion_texto || "Próxima acción", href: "/leads", urgente: l.proxima_accion_fecha <= hoy, leadId: l.id });
   }
 
   for (const e of datos.eventos) {
     if (e.estado !== "activo") continue;
     const montaje = diaDe(e.montaje_inicio);
     if (montaje && montaje >= hoy && montaje <= finSemana) {
-      avisos.push({ tipo: "montaje", fecha: montaje, titulo: e.cliente, detalle: `${e.ubicacion ?? ""} · ${hora(e.montaje_inicio!)}`.replace(/^ · /, ""), href: `/eventos/${e.id}`, urgente: montaje <= manana });
+      avisos.push({ clave: `montaje:${e.id}:${montaje}`, tipo: "montaje", fecha: montaje, titulo: e.cliente, detalle: `${e.ubicacion ?? ""} · ${hora(e.montaje_inicio!)}`.replace(/^ · /, ""), href: `/eventos/${e.id}`, urgente: montaje <= manana });
     }
     const desmontaje = diaDe(e.desmontaje_inicio);
     if (desmontaje && desmontaje >= hoy && desmontaje <= finSemana) {
-      avisos.push({ tipo: "desmontaje", fecha: desmontaje, titulo: e.cliente, detalle: `${e.ubicacion ?? ""} · ${hora(e.desmontaje_inicio!)}`.replace(/^ · /, ""), href: `/eventos/${e.id}`, urgente: desmontaje <= manana });
+      avisos.push({ clave: `desmontaje:${e.id}:${desmontaje}`, tipo: "desmontaje", fecha: desmontaje, titulo: e.cliente, detalle: `${e.ubicacion ?? ""} · ${hora(e.desmontaje_inicio!)}`.replace(/^ · /, ""), href: `/eventos/${e.id}`, urgente: desmontaje <= manana });
     }
     // Seguro de lluvia: avisar desde N días antes del plazo
     if (e.modalidad === "seguro" && e.fecha_precision === "dia" && e.fecha_inicio) {
       const limite = fechaLimiteSeguro(e.fecha_inicio, ajustes.diasLimiteSeguro);
       if (avisarSeguro(e.fecha_inicio, hoy, ajustes.diasLimiteSeguro, ajustes.diasAvisoSeguro) || (limite < hoy && e.fecha_inicio >= hoy)) {
-        avisos.push({ tipo: "seguro", fecha: limite, titulo: e.cliente, detalle: limite < hoy ? `Plazo vencido el ${formatoCorto(limite)}: ¿sigue adelante?` : `Decide como tarde el ${formatoCorto(limite)}`, href: `/eventos/${e.id}`, urgente: limite <= hoy });
+        avisos.push({ clave: `seguro:${e.id}:${limite}`, tipo: "seguro", fecha: limite, titulo: e.cliente, detalle: limite < hoy ? `Plazo vencido el ${formatoCorto(limite)}: ¿sigue adelante?` : `Decide como tarde el ${formatoCorto(limite)}`, href: `/eventos/${e.id}`, urgente: limite <= hoy });
       }
     }
     // Cobro pendiente después del evento
     const fin = e.fecha_fin ?? e.fecha_inicio;
     if (e.fecha_precision === "dia" && fin && fin < hoy && e.importe !== null && e.cobrado < e.importe) {
-      avisos.push({ tipo: "cobro", fecha: fin, titulo: e.cliente, detalle: `Evento del ${formatoCorto(fin)} · faltan ${formatoEuros(e.importe - e.cobrado)}`, href: `/eventos/${e.id}`, urgente: true });
+      avisos.push({ clave: `cobro:${e.id}`, tipo: "cobro", fecha: fin, titulo: e.cliente, detalle: `Evento del ${formatoCorto(fin)} · faltan ${formatoEuros(e.importe - e.cobrado)}`, href: `/eventos/${e.id}`, urgente: true });
     }
   }
 
@@ -251,7 +271,7 @@ export function calcularAvisos(
   for (const g of datos.gastos ?? []) {
     if (g.estado !== "pendiente" || !g.vencimiento) continue;
     if (sumarDias(g.vencimiento, -(ajustes.diasAvisoPago ?? 3)) > hoy) continue;
-    avisos.push({ tipo: "pago", fecha: g.vencimiento, titulo: g.proveedor, href: "/facturas/recibidas", urgente: g.vencimiento <= hoy,
+    avisos.push({ clave: `pago:${g.id}`, tipo: "pago", fecha: g.vencimiento, titulo: g.proveedor, href: "/facturas/recibidas", urgente: g.vencimiento <= hoy,
       detalle: `${g.vencimiento < hoy ? "Vencida el" : "Vence el"} ${formatoCorto(g.vencimiento)} · ${euros(g.total)}` });
   }
   return avisos.sort((a, b) => Number(b.urgente) - Number(a.urgente) || a.fecha.localeCompare(b.fecha));
@@ -272,12 +292,12 @@ function avisosFacturas(hoy: string, eventos: EventoAvisos[], facturas: FacturaA
     const quien = e?.cliente ?? "Factura";
     if (f.estado === "prevista" && e?.estado === "activo") {
       if (f.tipo === "reserva") {
-        avisos.push({ tipo: "factura", fecha: hoy, titulo: quien, detalle: `Factura de reserva por emitir · ${euros(f.importe)}`, href, urgente: true });
+        avisos.push({ clave: `factura:${f.id}`, tipo: "factura", fecha: hoy, titulo: quien, detalle: `Factura de reserva por emitir · ${euros(f.importe)}`, href, urgente: true });
       } else if (f.tipo !== "mensualidad" && e.fecha_precision === "dia" && e.fecha_inicio) {
         const desde = sumarDias(e.fecha_inicio, -diasResto);
         if (desde <= hoy) {
           const que = f.tipo === "resto" ? "Factura del resto" : "Factura";
-          avisos.push({ tipo: "factura", fecha: e.fecha_inicio, titulo: quien,
+          avisos.push({ clave: `factura:${f.id}`, tipo: "factura", fecha: e.fecha_inicio, titulo: quien,
             detalle: `${que} por emitir · ${euros(f.importe)} · evento el ${formatoCorto(e.fecha_inicio)}`,
             href, urgente: e.fecha_inicio <= hoy });
         }
@@ -285,13 +305,13 @@ function avisosFacturas(hoy: string, eventos: EventoAvisos[], facturas: FacturaA
     }
     // Emitida pero sin enviar al cliente
     if (f.estado === "emitida" && f.correo_preparado_at === null) {
-      avisos.push({ tipo: "factura", fecha: f.fecha_emision ?? hoy, titulo: `${f.codigo} · ${quien}`, detalle: "Emitida, falta enviarla al cliente", href: "/facturas", urgente: true });
+      avisos.push({ clave: `factura_envio:${f.id}`, tipo: "factura", fecha: f.fecha_emision ?? hoy, titulo: `${f.codigo} · ${quien}`, detalle: "Emitida, falta enviarla al cliente", href: "/facturas", urgente: true });
       continue;
     }
     if (f.estado === "emitida" && f.fecha_emision) {
       const toca = sumarDias(f.fecha_emision, diasCobro);
       if (toca <= hoy) {
-        avisos.push({ tipo: "factura_cobro", fecha: toca, titulo: `${f.codigo} · ${quien}`, detalle: `Emitida el ${formatoCorto(f.fecha_emision)} · sin cobrar (${euros(f.importe)} sin IVA)`, href, urgente: true });
+        avisos.push({ clave: `factura_cobro:${f.id}`, tipo: "factura_cobro", fecha: toca, titulo: `${f.codigo} · ${quien}`, detalle: `Emitida el ${formatoCorto(f.fecha_emision)} · sin cobrar (${euros(f.importe)} sin IVA)`, href, urgente: true });
       }
     }
   }
@@ -304,7 +324,7 @@ function avisosFacturas(hoy: string, eventos: EventoAvisos[], facturas: FacturaA
       const fin = ultimoDia(mes);
       const actual = mes === hoy.slice(0, 7);
       avisos.push({
-        tipo: "factura", fecha: fin, titulo: e.cliente, href: `/eventos/${e.id}`, urgente: !actual || hoy >= fin,
+        clave: `mensualidad:${e.id}:${mes}`, tipo: "factura", fecha: fin, titulo: e.cliente, href: `/eventos/${e.id}`, urgente: !actual || hoy >= fin,
         detalle: `Mensualidad de ${nombreMes(mes)} ${actual ? "por emitir a final de mes" : "sin emitir"}${cuota ? ` · ${euros(cuota)}` : ""}`,
       });
     }
