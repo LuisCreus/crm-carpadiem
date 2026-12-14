@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GRUPOS_AVISOS, agruparAvisos, calcularAvisos, controlMaterial, numerosPeriodo, rangoOcupacion, reservas, semanaDe, solapesMaterial,
-  type EventoAvisos, type TipoAviso,
+  type EventoAvisos, type FacturaAvisos, type TipoAviso,
 } from "../operativa";
 
 describe("control de material", () => {
@@ -127,7 +127,7 @@ describe("avisos de facturas", () => {
   const fa = (evento: string, tipo: string, estado: string, fecha_emision: string | null = null) =>
     ({ id: evento + tipo, evento_id: evento, tipo, estado, importe: 3000, codigo: estado === "prevista" ? null : "CD 2026/30", fecha_emision });
   const AJ = { diasSeguimiento: 7, diasLimiteSeguro: 10, diasAvisoSeguro: 3, diasAvisoResto: 7, diasAvisoCobroFactura: 15 };
-  const avisos = (eventos: ReturnType<typeof ev>[], facturas: ReturnType<typeof fa>[]) =>
+  const avisos = (eventos: ReturnType<typeof ev>[], facturas: FacturaAvisos[]) =>
     calcularAvisos("2026-11-02", { presupuestos: [], eventos, leads: [], facturas }, AJ).filter((a) => a.tipo.startsWith("factura"));
 
   it("reserva por emitir en cuanto se acepta; resto desde 7 días antes del evento", () => {
@@ -140,6 +140,18 @@ describe("avisos de facturas", () => {
   it("emitida sin enviar al cliente", () => {
     const sinEnviar = { ...fa("c", "resto", "emitida", "2026-11-01"), correo_preparado_at: null };
     expect(avisos([ev("c", "2026-12-01")], [sinEnviar]).map((a) => a.detalle)).toEqual(["Emitida, falta enviarla al cliente"]);
+  });
+
+  it("sin evento: por emitir en cuanto se prepara, y después como las demás, con el nombre de a quién se factura", () => {
+    const suelta = (estado: string, fecha_emision: string | null = null) =>
+      ({ ...fa("x", "otra", estado, fecha_emision), evento_id: null, fact_nombre: "Tarimas del Sur S.L.", correo_preparado_at: estado === "prevista" ? null : "2026-10-10T09:00:00Z" });
+    expect(avisos([], [suelta("prevista")]).map((a) => [a.titulo, a.detalle, a.href, a.urgente]))
+      .toEqual([["Tarimas del Sur S.L.", "Factura sin evento por emitir · 3.000 €", "/facturas", true]]);
+    expect(avisos([], [{ ...suelta("emitida", "2026-11-01"), correo_preparado_at: null }]).map((a) => [a.titulo, a.detalle]))
+      .toEqual([["CD 2026/30 · Tarimas del Sur S.L.", "Emitida, falta enviarla al cliente"]]);
+    expect(avisos([], [suelta("emitida", "2026-10-10")]).map((a) => [a.tipo, a.titulo, a.href]))
+      .toEqual([["factura_cobro", "CD 2026/30 · Tarimas del Sur S.L.", "/facturas"]]);
+    expect(avisos([], [suelta("pagada", "2026-10-10")])).toHaveLength(0);
   });
 
   it("emitida sin cobrar a los 15 días", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conceptoAlEmitir, conceptoMensualidad, resumenFacturacion, textoCorreoFactura, totalFactura } from "../facturacion";
+import { conceptoAlEmitir, conceptoMensualidad, destinatariosFactura, resumenFacturacion, textoCorreoFactura, tipoFacturaTexto, totalFactura } from "../facturacion";
 import type { Factura } from "../datos/tipos";
 
 const f = (tipo: Factura["tipo"], estado: Factura["estado"], importe: number) => ({ tipo, estado, importe, iva_pct: 21, suplidos: 0 }) as Factura;
@@ -26,6 +26,39 @@ describe("facturación", () => {
     expect(conceptoAlEmitir({ tipo: "resto", concepto: "… en JULIO de 2027", automatica: true }, hoy))
       .toBe("Honorarios correspondientes a servicio de CARPAS en NOVIEMBRE de 2026");
     expect(conceptoAlEmitir({ tipo: "otra", concepto: "Alquiler de tarima", automatica: false }, hoy)).toBe("Alquiler de tarima");
+  });
+
+  it("una factura que no es de ningún evento se nombra «Sin evento»", () => {
+    expect(tipoFacturaTexto({ tipo: "otra", evento_id: null })).toBe("Sin evento");
+    expect(tipoFacturaTexto({ tipo: "otra", evento_id: "e1" })).toBe("Otra");
+    expect(tipoFacturaTexto({ tipo: "reserva", evento_id: "e1" })).toBe("Reserva");
+  });
+
+  it("a quién se factura: clientes con datos, ya facturados, resto de clientes y proveedores, sin repetir", () => {
+    const sin = { fact_nombre: null, fact_nif: null, fact_domicilio: null, fact_cp_ciudad: null, fact_email: null };
+    const lista = destinatariosFactura(
+      [
+        { id: "c1", nombre: "Boda Carlota", ...sin, fact_nombre: "Carlota Durán Pérez", fact_nif: "12345678Z", fact_cp_ciudad: "28033 Madrid" },
+        { id: "c2", nombre: "Marta López", ...sin },
+      ],
+      [
+        { ...sin, fact_nombre: "CARLOTA DURAN PEREZ", fact_nif: "12345678-Z" }, // la misma persona: no se repite
+        { ...sin, fact_nombre: "Gilca Sound S.L.", fact_nif: "B11111111", fact_email: "admin@gilca.test" },
+        { ...sin, fact_nombre: "Gilca Sound S.L.", fact_nif: "B11111111" }, // dos facturas al mismo: una vez
+      ],
+      [
+        { id: "p1", nombre: "GILCA SOUND SL", nif: "B11111111", email: null }, // ya sale por facturado (mismo NIF)
+        { id: "p2", nombre: "David Mendoza", nif: "87654321X", email: "david@montajes.test" },
+      ]);
+    expect(lista.map((d) => [d.texto, d.detalle, d.cliente_id])).toEqual([
+      ["Carlota Durán Pérez", "12345678Z · cliente: Boda Carlota", "c1"],
+      ["Gilca Sound S.L.", "B11111111 · ya facturado", null],
+      ["Marta López", "cliente · faltan sus datos de facturación", "c2"],
+      ["David Mendoza", "87654321X · proveedor", null],
+    ]);
+    expect(lista[0]).toMatchObject({ fact_nif: "12345678Z", fact_cp_ciudad: "28033 Madrid" });
+    expect(lista[1].fact_email).toBe("admin@gilca.test");
+    expect(lista[3]).toMatchObject({ fact_nombre: "David Mendoza", fact_nif: "87654321X", fact_email: "david@montajes.test" });
   });
 
   it("texto del correo con el total con IVA", () => {

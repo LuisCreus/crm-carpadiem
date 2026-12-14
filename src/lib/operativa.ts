@@ -161,6 +161,7 @@ export type EventoAvisos = {
 export type FacturaAvisos = {
   id: string; evento_id: string | null; tipo: string; estado: string; importe: number;
   codigo: string | null; fecha_emision: string | null; correo_preparado_at?: string | null;
+  fact_nombre?: string | null; // a quién se factura: es el título del aviso de las que no son de ningún evento
 };
 export type LeadAvisos = {
   id: string; cliente_nombre: string; estado: string; proxima_accion_fecha: string | null; proxima_accion_texto: string | null;
@@ -280,7 +281,8 @@ export function calcularAvisos(
 const euros = (n: number) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: true })} €`;
 
 // Facturas: reserva por emitir (en cuanto se acepta), resto desde N días antes del evento,
-// emitidas sin cobrar desde N días después y la mensualidad de los proyectos de larga duración
+// las que no son de ningún evento en cuanto se preparan, emitidas sin cobrar desde N días después
+// y la mensualidad de los proyectos de larga duración
 function avisosFacturas(hoy: string, eventos: EventoAvisos[], facturas: FacturaAvisos[], ajustes: AjustesAvisos): Aviso[] {
   const avisos: Aviso[] = [];
   const evento = new Map(eventos.map((e) => [e.id, e]));
@@ -289,7 +291,11 @@ function avisosFacturas(hoy: string, eventos: EventoAvisos[], facturas: FacturaA
   for (const f of facturas) {
     const e = f.evento_id ? evento.get(f.evento_id) : undefined;
     const href = e ? `/eventos/${e.id}` : "/facturas";
-    const quien = e?.cliente ?? "Factura";
+    const quien = e?.cliente ?? f.fact_nombre ?? "Factura";
+    // Sin evento: no hay fecha que esperar, se emite cuando se prepara
+    if (f.estado === "prevista" && !f.evento_id) {
+      avisos.push({ clave: `factura:${f.id}`, tipo: "factura", fecha: hoy, titulo: quien, detalle: `Factura sin evento por emitir · ${euros(f.importe)}`, href, urgente: true });
+    }
     if (f.estado === "prevista" && e?.estado === "activo") {
       if (f.tipo === "reserva") {
         avisos.push({ clave: `factura:${f.id}`, tipo: "factura", fecha: hoy, titulo: quien, detalle: `Factura de reserva por emitir · ${euros(f.importe)}`, href, urgente: true });

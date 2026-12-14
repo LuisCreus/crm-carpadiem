@@ -137,6 +137,8 @@ export type EstadoFactura = "prevista" | "emitida" | "pagada";
 export type Factura = DatosFacturacion & {
   id: string;
   evento_id: string | null;
+  // No es de ningún evento a propósito (Facturas → «Nueva factura»): una venta, una comisión…
+  sin_evento: boolean;
   cliente_id: string | null;
   tipo: TipoFactura;
   concepto: string | null;
@@ -160,7 +162,7 @@ export type Factura = DatosFacturacion & {
 };
 
 export const SELECT_FACTURA =
-  "id, evento_id, cliente_id, tipo, concepto, descripcion, importe, iva_pct, suplidos, estado, anio, numero, codigo, fecha_emision, fecha_pago, automatica, comentarios, fact_nombre, fact_nif, fact_domicilio, fact_cp_ciudad, fact_email, pdf_item_id, pdf_url, pdf_nombre, correo_preparado_at, correo_para";
+  "id, evento_id, sin_evento, cliente_id, tipo, concepto, descripcion, importe, iva_pct, suplidos, estado, anio, numero, codigo, fecha_emision, fecha_pago, automatica, comentarios, fact_nombre, fact_nif, fact_domicilio, fact_cp_ciudad, fact_email, pdf_item_id, pdf_url, pdf_nombre, correo_preparado_at, correo_para";
 
 // Los numeric llegan como texto: se pasan a número
 export function aFactura(f: Record<string, unknown>): Factura {

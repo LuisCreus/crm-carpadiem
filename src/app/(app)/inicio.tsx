@@ -113,7 +113,7 @@ export function Inicio() {
         sb.from("leads").select("id, cliente_nombre, contacto_nombre, estado, proxima_accion_fecha, proxima_accion_texto, reunion_at, seguimiento_desde").is("deleted_at", null),
         sb.from("ajustes").select("dias_seguimiento, dias_limite_seguro, dias_aviso_seguro, dias_aviso_resto, dias_aviso_cobro_factura, dias_aviso_pago").maybeSingle(),
         // Las pagadas solo hacen falta para contar las mensualidades ya facturadas
-        sb.from("facturas").select("id, evento_id, tipo, estado, importe, codigo, fecha_emision, correo_preparado_at").is("deleted_at", null).or("estado.neq.pagada,tipo.eq.mensualidad"),
+        sb.from("facturas").select("id, evento_id, tipo, estado, importe, codigo, fecha_emision, correo_preparado_at, fact_nombre").is("deleted_at", null).or("estado.neq.pagada,tipo.eq.mensualidad"),
         sb.from("facturas_recibidas").select("id, total, vencimiento, estado, proveedor:proveedores(nombre)").is("deleted_at", null).eq("estado", "pendiente"),
         // Avisos quitados: si no se pueden leer, se enseñan todos los avisos (mejor de más que de menos)
         leerTodo<{ clave: string }>((desde, hasta) => sb.from("avisos_ocultos").select("clave").order("clave").range(desde, hasta))

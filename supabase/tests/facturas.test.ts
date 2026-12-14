@@ -164,3 +164,69 @@ describe("emitir y cobrar", () => {
     await expect(como(() => db.query("update public.presupuestos set estado = 'pendiente' where id = $1", [a.presupuestoId]))).rejects.toThrow(/facturas emitidas/);
   });
 });
+
+describe("facturas sin evento", () => {
+  // Como Facturas → «Nueva factura»: el id lo pone la app y los datos de a quién se factura van en la propia factura
+  async function facturaSuelta(nif: string | null = "B12345678") {
+    const id = crypto.randomUUID();
+    await como(() => db.query(
+      `insert into public.facturas (id, evento_id, cliente_id, sin_evento, tipo, concepto, importe, iva_pct, fact_nombre, fact_nif, fact_domicilio, fact_cp_ciudad, fact_email)
+       values ($1, null, null, true, 'otra', 'Venta de 20 m2 de tarima', 500, 21, 'Tarimas del Sur S.L.', $2, null, null, null)`,
+      [id, nif]));
+    return id;
+  }
+  const fila = async (id: string) => (await db.query<{ estado: string; evento_id: string | null; sin_evento: boolean; importe: string; fact_nombre: string; cobro_id: string | null; deleted_at: string | null }>(
+    "select estado, evento_id, sin_evento, importe::text, fact_nombre, cobro_id, deleted_at from public.facturas where id = $1", [id])).rows[0];
+
+  it("la prepara cualquiera del equipo y se emite con el siguiente número y sus propios datos", async () => {
+    await db.query("insert into public.numeracion_facturas (anio, ultimo_numero) values (extract(year from now())::int, 27)");
+    const id = await facturaSuelta();
+    const r = await como(() => db.query<{ c: string }>("select public.emitir_factura($1) c", [id]));
+    expect(r.rows[0].c).toBe(`CD ${new Date().getFullYear()}/28`);
+    expect(await fila(id)).toMatchObject({ estado: "emitida", evento_id: null, sin_evento: true, importe: "500.00", fact_nombre: "Tarimas del Sur S.L." });
+  });
+
+  it("sin NIF no se emite", async () => {
+    const id = await facturaSuelta(null);
+    await expect(como(() => db.query("select public.emitir_factura($1)", [id]))).rejects.toThrow(/datos de facturación/);
+  });
+
+  it("por emitir se cambia y se quita; emitida, ya no", async () => {
+    const quitada = await facturaSuelta();
+    await como(() => db.query("select public.papelera_mover('facturas', $1)", [quitada]));
+    expect((await fila(quitada)).deleted_at).not.toBeNull();
+
+    const id = await facturaSuelta();
+    await como(() => db.query("update public.facturas set importe = 650, concepto = 'Venta de 26 m2 de tarima', fact_nombre = 'Tarimas del Sur SL' where id = $1", [id]));
+    await como(() => db.query("select public.emitir_factura($1)", [id]));
+    expect(await fila(id)).toMatchObject({ importe: "650.00", fact_nombre: "Tarimas del Sur SL" });
+    await expect(como(() => db.query("update public.facturas set importe = 1 where id = $1", [id]))).rejects.toThrow(/no se puede cambiar/);
+    await expect(como(() => db.query("select public.papelera_mover('facturas', $1)", [id]))).rejects.toThrow(/no se puede borrar/);
+  });
+
+  it("pagada: queda cobrada sin apuntar ningún cobro, y se puede desmarcar", async () => {
+    const id = await facturaSuelta();
+    await como(() => db.query("select public.emitir_factura($1)", [id]));
+    await como(() => db.query("select public.marcar_factura_pagada($1, '2026-12-14')", [id]));
+    expect(await fila(id)).toMatchObject({ estado: "pagada", cobro_id: null });
+    expect((await db.query("select 1 from public.cobros")).rows).toHaveLength(0);
+    await como(() => db.query("select public.desmarcar_factura_pagada($1)", [id]));
+    expect((await fila(id)).estado).toBe("emitida");
+  });
+
+  it("no puede ser «sin evento» y de un evento a la vez; la marca se pone y se quita a mano", async () => {
+    const a = await presupuestoAceptado(10000, 30);
+    const id = await facturaSuelta();
+    await expect(como(() => db.query("update public.facturas set evento_id = $2 where id = $1", [id, a.eventoId]))).rejects.toThrow(/facturas_sin_evento_check/);
+    await como(() => db.query("update public.facturas set sin_evento = false where id = $1", [id]));
+    await como(() => db.query("update public.facturas set evento_id = $2 where id = $1", [id, a.eventoId]));
+    expect((await fila(id)).evento_id).toBe(a.eventoId);
+
+    // Una ya emitida que se quedó sin evento se marca después (Finanzas → Revisar emparejamiento)
+    const { rows } = await como(() => db.query<{ id: string }>(
+      "insert into public.facturas (tipo, concepto, importe, fact_nombre, fact_nif) values ('otra', 'Comisión', 300, 'Gilca Sound S.L.', 'B00000000') returning id"));
+    await como(() => db.query("select public.emitir_factura($1)", [rows[0].id]));
+    await como(() => db.query("update public.facturas set sin_evento = true where id = $1", [rows[0].id]));
+    expect(await fila(rows[0].id)).toMatchObject({ estado: "emitida", sin_evento: true });
+  });
+});

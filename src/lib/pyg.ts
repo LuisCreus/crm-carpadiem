@@ -26,17 +26,20 @@ const normal = (s: string | null | undefined) => (s ?? "").normalize("NFD").repl
 
 // A qué categoría va cada factura (como en el Excel): las de reserva a "Reserva", las mensualidades
 // a "Alquiler" y el resto según lo que cobra su descripción ("Tarima 64 m2"); si la descripción
-// no dice nada de material, según el material del evento.
-export type FacturaCategoria = { tipo?: string | null; descripcion?: string | null };
+// no dice nada de material, según el material del evento. Las que no son de ningún evento, según
+// su descripción o, si no la tienen, su concepto ("Comisión por…", "Alquiler de…"); si no, "Otros".
+export type FacturaCategoria = { tipo?: string | null; descripcion?: string | null; concepto?: string | null };
+function categoriaTexto(texto: string | null | undefined): string | null {
+  const d = normal(texto);
+  if (/comision/.test(d)) return "Comisión";
+  return categoriaMaterial(d, leerMaterial(texto)) ?? (/alquiler/.test(d) ? "Alquiler" : null);
+}
 export function categoriaIngreso(e: EventoPyg | undefined, f: FacturaCategoria = {}): string {
   if (f.tipo === "reserva" || e?.estado === "cancelado_reserva_retenida") return "Reserva";
   if (f.tipo === "mensualidad") return "Alquiler";
-  const d = normal(f.descripcion);
-  if (/comision/.test(d)) return "Comisión";
-  const desc = categoriaMaterial(d, leerMaterial(f.descripcion));
+  const desc = categoriaTexto(f.descripcion);
   if (desc) return desc;
-  if (/alquiler/.test(d)) return "Alquiler";
-  if (!e) return "Otros";
+  if (!e) return categoriaTexto(f.concepto) ?? "Otros";
   const t = normal(e.material);
   if (/comision/.test(t)) return "Comisión";
   if (e.es_larga_duracion) return "Alquiler";

@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { useSoloLectura } from "@/components/usuario";
 
 type Gasto = { id: string; evento_id: string | null; categoria: string | null; fecha: string; base: number; numero: string | null; proveedor: string | null };
-type Factura = { id: string; evento_id: string | null; estado: string; fecha_emision: string | null; codigo: string | null; importe: number; fact_nombre: string | null };
+type Factura = { id: string; evento_id: string | null; sin_evento: boolean; estado: string; fecha_emision: string | null; codigo: string | null; importe: number; fact_nombre: string | null };
 type Datos = { eventos: EventoRevision[]; gastos: Gasto[]; facturas: Factura[] };
 
 // «Revisar emparejamiento»: lo que parece mal asignado, con botones para arreglarlo en un clic
@@ -30,7 +30,7 @@ export function RevisarEmparejamiento() {
     const [e, g, f] = await Promise.all([
       sb.from("eventos").select("id, estado, fecha_inicio, es_larga_duracion, montaje_revisado, cliente:clientes(nombre)").is("deleted_at", null),
       sb.from("facturas_recibidas").select("id, evento_id, categoria, fecha, base, numero, proveedor:proveedores(nombre)").is("deleted_at", null),
-      sb.from("facturas").select("id, evento_id, estado, fecha_emision, codigo, importe, fact_nombre").is("deleted_at", null),
+      sb.from("facturas").select("id, evento_id, sin_evento, estado, fecha_emision, codigo, importe, fact_nombre").is("deleted_at", null),
     ]);
     for (const r of [e, g, f]) if (r.error) throw new Error(r.error.message);
     return [{
@@ -49,6 +49,13 @@ export function RevisarEmparejamiento() {
     if (!eventoId) return;
     const { error } = await crearClienteNavegador().from(tabla).update({ evento_id: eventoId }).eq("id", id);
     if (error) toast.error(error.message); else toast.success("Asignado ✓");
+  }
+  // La factura no es de ningún evento (una venta, una comisión…): deja de salir aquí
+  async function sinEvento(id: string, valor = true) {
+    const { error } = await crearClienteNavegador().from("facturas").update({ sin_evento: valor }).eq("id", id);
+    if (error) toast.error(error.message);
+    else if (valor) toast.success("Anotado ✓", { action: { label: "Deshacer", onClick: () => void sinEvento(id, false) } });
+    else toast.success("Deshecho ✓");
   }
   async function sinMontaje(id: string) {
     const { error } = await crearClienteNavegador().from("eventos").update({ montaje_revisado: true }).eq("id", id);
@@ -100,6 +107,7 @@ export function RevisarEmparejamiento() {
                     <li key={f.id} className="flex flex-wrap items-center gap-2">
                       <span className="min-w-0 flex-[1_1_220px]">{x.codigo} · {x.fact_nombre}<span className="text-muted-foreground"> · {x.fecha_emision && formatoFecha(x.fecha_emision)} · {formatoEuros(x.importe)}</span></span>
                       {elegir(x.fecha_emision ?? hoy, (id) => void asignar("facturas", x.id, id))}
+                      <Button size="sm" variant="ghost" onClick={() => void sinEvento(x.id)}>No es de ningún evento</Button>
                     </li>
                   );
                 })}

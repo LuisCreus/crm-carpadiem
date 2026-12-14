@@ -18,7 +18,12 @@ describe("revisar emparejamiento", () => {
         { id: "web", evento_id: null, categoria: "web", fecha: "2026-05-27" },
         { id: "monta", evento_id: "richi", categoria: "montadores", fecha: "2026-06-18" },
       ],
-      [{ id: "f11", evento_id: null, estado: "emitida", fecha_emision: "2026-06-18" }, { id: "prev", evento_id: null, estado: "prevista", fecha_emision: null }],
+      [
+        { id: "f11", evento_id: null, estado: "emitida", fecha_emision: "2026-06-18" },
+        { id: "prev", evento_id: null, estado: "prevista", fecha_emision: null },
+        // No es de ningún evento a propósito (Facturas → «Nueva factura»): no hay nada que revisar
+        { id: "venta", evento_id: null, estado: "emitida", fecha_emision: "2026-07-01", sin_evento: true },
+      ],
       new Set(["furgoneta", "montadores"]));
     expect(r.gastosSinEvento.map((g) => g.id)).toEqual(["furgo"]);
     expect(r.facturasSinEvento.map((f) => f.id)).toEqual(["f11"]);

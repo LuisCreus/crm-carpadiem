@@ -8,6 +8,7 @@ import { compartirPdf } from "@/lib/compartir";
 import { Download, Mail, Share2 } from "lucide-react";
 import { Campo, claseSelect } from "@/components/campo";
 import { Etiqueta } from "@/components/etiqueta-estado";
+import { DialogoFacturaSinEvento } from "@/components/factura-sin-evento";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { crearClienteNavegador } from "@/lib/supabase/client";
 import { moverAPapelera } from "@/lib/datos/papelera";
 import type { DatosFacturacion, Factura, TipoFactura } from "@/lib/datos/tipos";
-import { ESTADOS_FACTURA, TIPOS_FACTURA, conceptoAlEmitir, textoCorreoFactura, totalFactura } from "@/lib/facturacion";
+import { ESTADOS_FACTURA, TIPOS_FACTURA, conceptoAlEmitir, textoCorreoFactura, tipoFacturaTexto, totalFactura } from "@/lib/facturacion";
 import { formatoEuros, formatoFecha, hoyMadrid, leerEuros } from "@/lib/formato";
 import { generarPdfFactura } from "@/lib/facturas-pdf";
 import { estadoCorreo, prepararCorreoFactura } from "@/lib/correo-facturas";
@@ -175,15 +176,26 @@ export function DialogoFactura({ cerrar, factura, eventoId, clienteId, inicial }
   );
 }
 
-// Botones de una factura según su estado: Emitir · Marcar pagada · Deshacer pago · Editar · Quitar
-export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: DatosFacturacion; editar?: () => void }) {
+// Botones de una factura según su estado: Emitir · Marcar pagada · Deshacer pago · Editar · Quitar.
+// "editar" abre el formulario de las facturas de un evento; las que no son de ningún evento se cambian aquí mismo.
+// Con "emitirAlAparecer" la fila aparece ya con el diálogo de emitir abierto (la factura recién preparada en
+// «Nueva factura») y avisa de que lo ha hecho, para que no vuelva a abrirse sola.
+export function AccionesFactura({ f, datos, editar, emitirAlAparecer }: {
+  f: Factura; datos: DatosFacturacion; editar?: () => void; emitirAlAparecer?: () => void;
+}) {
   const esAdmin = useEsAdmin();
   const soloLectura = useSoloLectura();
-  const [dialogo, setDialogo] = useState<"emitir" | "pagar" | "datos" | "correo" | null>(null);
+  const abrirYa = Boolean(emitirAlAparecer) && f.estado === "prevista" && !soloLectura;
+  // "datos": cambiar a quién se factura desde «Emitir» (al cerrar se vuelve a «Emitir»); "editar": desde la fila
+  const [dialogo, setDialogo] = useState<"emitir" | "pagar" | "datos" | "editar" | "correo" | null>(abrirYa ? "emitir" : null);
+  useEffect(() => {
+    if (abrirYa) emitirAlAparecer?.();
+  }, [abrirYa, emitirAlAparecer]);
   const [fechaPago, setFechaPago] = useState(hoyMadrid());
   const faltanDatos = !datos.fact_nombre || !datos.fact_nif;
   const [ocupado, setOcupado] = useState(false);
-  const [concepto, setConcepto] = useState("");
+  const [concepto, setConcepto] = useState(() => (abrirYa ? conceptoAlEmitir(f, hoyMadrid()) : ""));
+  const deEvento = Boolean(f.evento_id);
   // Vista previa: el PDF y con qué concepto y datos se hizo (si cambian, hay que volver a verla)
   const [vista, setVista] = useState<{ url: string; clave: string } | null>(null);
   const [generandoVista, setGenerandoVista] = useState(false);
@@ -262,7 +274,7 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
     const { error } = await sb.rpc("marcar_factura_pagada", { p_id: f.id, p_fecha: fechaPago });
     setOcupado(false);
     if (error) return toast.error(error.message);
-    toast.success(`${f.codigo} pagada ✓ · cobro apuntado`);
+    toast.success(deEvento ? `${f.codigo} pagada ✓ · cobro apuntado` : `${f.codigo} pagada ✓`);
     setDialogo(null);
   }
 
@@ -274,7 +286,7 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
   }
 
   async function deshacerPago() {
-    if (!window.confirm(`¿${f.codigo} no está pagada? Se quita también su cobro.`)) return;
+    if (!window.confirm(deEvento ? `¿${f.codigo} no está pagada? Se quita también su cobro.` : `¿${f.codigo} no está pagada?`)) return;
     const { error } = await sb.rpc("desmarcar_factura_pagada", { p_id: f.id });
     if (error) toast.error(error.message);
     else toast.success("Pago deshecho");
@@ -297,7 +309,7 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
       if (error) return toast.error(error.message);
       return toast.success(`Resto quitado ✓ · el total queda en ${formatoEuros(facturado)}`);
     }
-    if (!window.confirm("¿Quitar esta factura por emitir? Lo que falte se ajusta en “Resto”.")) return;
+    if (!window.confirm(deEvento ? "¿Quitar esta factura por emitir? Lo que falte se ajusta en “Resto”." : "¿Quitar esta factura por emitir?")) return;
     try {
       await moverAPapelera("facturas", f.id);
       toast.success("Quitada");
@@ -320,7 +332,9 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
       {f.estado === "prevista" && (
         <>
           <Button size="sm" onClick={abrirEmitir}>Emitir</Button>
-          {editar && <Button size="sm" variant="ghost" onClick={editar}>Editar</Button>}
+          {deEvento
+            ? editar && <Button size="sm" variant="ghost" onClick={editar}>Editar</Button>
+            : <Button size="sm" variant="ghost" onClick={() => setDialogo("editar")}>Editar</Button>}
           <Button size="sm" variant="ghost" onClick={quitar}>Quitar</Button>
         </>
       )}
@@ -360,7 +374,8 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
           <div className="grid gap-3 text-sm">
             <div className="flex items-start gap-3 rounded-lg border bg-background p-3">
               <div className="min-w-0 flex-1"><TextoDatosFacturacion d={datos} /></div>
-              {f.cliente_id && (
+              {/* De un evento: los datos son los del cliente (o los del evento). Sin evento: están en la propia factura */}
+              {(!deEvento || f.cliente_id) && (
                 <Button size="sm" variant={faltanDatos ? "default" : "ghost"} onClick={() => setDialogo("datos")}>
                   {faltanDatos ? "Rellenar" : "Cambiar"}
                 </Button>
@@ -370,7 +385,7 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
               <Textarea id={`concepto-${f.id}`} rows={2} value={concepto} onChange={(e) => setConcepto(e.target.value)} />
             </Campo>
             <div className="rounded-lg border bg-background p-3">
-              <div className="text-muted-foreground">{TIPOS_FACTURA[f.tipo]}</div>
+              <div className="text-muted-foreground">{tipoFacturaTexto(f)}</div>
               <div className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 text-muted-foreground">
                 <span>Base</span><span className="text-right">{formatoEuros(f.importe)}</span>
                 <span>IVA {f.iva_pct} %</span><span className="text-right">{formatoEuros(iva)}</span>
@@ -401,16 +416,31 @@ export function AccionesFactura({ f, datos, editar }: { f: Factura; datos: Datos
 
       {dialogo === "correo" && <DialogoCorreo f={f} email={f.fact_email ?? datos.fact_email} cerrar={() => setDialogo(null)} />}
 
-      {dialogo === "datos" && f.cliente_id && (
+      {dialogo === "datos" && deEvento && f.cliente_id && (
         <DialogoDatosFacturacion cerrar={() => setDialogo("emitir")} clienteId={f.cliente_id} eventoId={f.evento_id ?? undefined}
           inicial={datos} inicialSoloEvento={Boolean((datos as { deOtro?: boolean }).deOtro)} />
+      )}
+
+      {/* Sin evento: a quién se factura, el concepto y el importe están en la propia factura y se cambian juntos */}
+      {(dialogo === "datos" || dialogo === "editar") && !deEvento && f.estado === "prevista" && (
+        <DialogoFacturaSinEvento factura={f} cerrar={() => setDialogo(dialogo === "datos" ? "emitir" : null)}
+          alGuardar={(guardada) => {
+            // De vuelta en «Emitir»: el concepto recién guardado y, como puede haber cambiado el importe, sin la vista previa de antes
+            setConcepto(guardada.concepto);
+            if (vista) URL.revokeObjectURL(vista.url);
+            setVista(null);
+          }} />
       )}
 
       <Dialog open={dialogo === "pagar"} onOpenChange={(a) => !a && setDialogo(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{f.codigo} pagada</DialogTitle>
-            <DialogDescription>Se apunta como cobro del presupuesto ({formatoEuros(f.importe)} sin IVA).</DialogDescription>
+            <DialogDescription>
+              {deEvento
+                ? `Se apunta como cobro del presupuesto (${formatoEuros(f.importe)} sin IVA).`
+                : `No es de ningún evento: queda como cobrada (${formatoEuros(f.importe)} sin IVA) y no se apunta en ningún presupuesto.`}
+            </DialogDescription>
           </DialogHeader>
           <Campo id="fp-fecha" etiqueta="Fecha del pago">
             <Input id="fp-fecha" type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} />
@@ -496,14 +526,16 @@ function DialogoCorreo({ f, email, cerrar }: { f: Factura; email: string | null;
 }
 
 // Una línea de factura (ficha del evento y pantalla Facturas)
-export function LineaFactura({ f, datos, editar, extra }: { f: Factura; datos: DatosFacturacion; editar?: () => void; extra?: React.ReactNode }) {
+export function LineaFactura({ f, datos, editar, extra, emitirAlAparecer }: {
+  f: Factura; datos: DatosFacturacion; editar?: () => void; extra?: React.ReactNode; emitirAlAparecer?: () => void;
+}) {
   const { total } = totalFactura(f);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t py-3 text-sm first:border-t-0">
       <div className="min-w-0 flex-[1_1_220px]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{f.codigo ?? TIPOS_FACTURA[f.tipo]}</span>
-          {f.codigo && <span className="text-muted-foreground">{TIPOS_FACTURA[f.tipo]}</span>}
+          <span className="font-medium">{f.codigo ?? tipoFacturaTexto(f)}</span>
+          {f.codigo && <span className="text-muted-foreground">{tipoFacturaTexto(f)}</span>}
           <EtiquetaFactura f={f} />
         </div>
         <div className="truncate text-[13px] text-muted-foreground">
@@ -514,7 +546,7 @@ export function LineaFactura({ f, datos, editar, extra }: { f: Factura; datos: D
         <div className="font-medium">{formatoEuros(f.importe)}</div>
         <div className="text-xs text-muted-foreground">{formatoEuros(total)} con IVA</div>
       </div>
-      <AccionesFactura f={f} datos={f.fact_nombre ? f : datos} editar={editar} />
+      <AccionesFactura f={f} datos={f.fact_nombre ? f : datos} editar={editar} emitirAlAparecer={emitirAlAparecer} />
     </li>
   );
 }

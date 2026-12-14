@@ -31,7 +31,7 @@ function usePyg() {
     const [e, g, f, a, m] = await Promise.all([
       sb.from("eventos").select("id, estado, fecha_precision, fecha_inicio, importe, importe_retenido, es_larga_duracion, tipo_evento, material, presupuesto:presupuestos(comision_pct, intermediario_id, uds_beduinas, uds_modulares, m2_tarima, uds_sombrillas, material)").is("deleted_at", null),
       sb.from("facturas_recibidas").select("evento_id, base, fecha, categoria").is("deleted_at", null),
-      sb.from("facturas").select("evento_id, importe, estado, fecha_emision, tipo, descripcion").is("deleted_at", null),
+      sb.from("facturas").select("evento_id, importe, estado, fecha_emision, tipo, descripcion, concepto").is("deleted_at", null),
       sb.from("activos").select("id, nombre, coste, vida_anios, fecha_compra, cuota_manual, factura_recibida_id, notas").order("fecha_compra"),
       sb.from("pyg_manual").select("mes, concepto, importe"),
     ]);

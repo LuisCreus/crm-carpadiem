@@ -79,7 +79,8 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
       return {
         ...f, ...importes, total: totalFactura(importes).total,
         estado: ESTADOS_FACTURA[f.estado as keyof typeof ESTADOS_FACTURA]?.texto ?? f.estado,
-        tipo: TIPOS_FACTURA[f.tipo as keyof typeof TIPOS_FACTURA] ?? f.tipo,
+        // La que no es de ningún evento (Facturas → «Nueva factura») sale como «Sin evento»
+        tipo: f.evento_id ? TIPOS_FACTURA[f.tipo as keyof typeof TIPOS_FACTURA] ?? f.tipo : "Sin evento",
         evento: (uno(e?.cliente) as { nombre: string } | null)?.nombre,
       };
     }),
@@ -115,7 +116,7 @@ function cargarPyg(eventos: Fila[], facturas: Fila[], gastos: Fila[], activos: A
   categorias: { codigo: string; nombre: string; tipo: string }[], ahora: Date): Fila[] {
   const nombres = { tiposEvento: tipos, categorias: new Map(categorias.map((c) => [c.codigo, { nombre: c.nombre, tipo: c.tipo }])) };
   const ev = eventos.map((e) => ({ ...e, cliente: "", comision_pct: null, cantidades: cantidadesDe(uno(e.presupuesto) as FilaCantidades | null, e.material as string | null), importe: e.importe === null ? null : Number(e.importe), importe_retenido: e.importe_retenido === null ? null : Number(e.importe_retenido) })) as Parameters<typeof calcularPyg>[1];
-  const fa = facturas.map((f) => ({ evento_id: f.evento_id as string | null, importe: Number(f.importe), estado: String(f.estado), fecha_emision: f.fecha_emision as string | null, tipo: f.tipo as string | null, descripcion: f.descripcion as string | null }));
+  const fa = facturas.map((f) => ({ evento_id: f.evento_id as string | null, importe: Number(f.importe), estado: String(f.estado), fecha_emision: f.fecha_emision as string | null, tipo: f.tipo as string | null, descripcion: f.descripcion as string | null, concepto: f.concepto as string | null }));
   const ga = gastos.map((g) => ({ evento_id: g.evento_id as string | null, base: Number(g.base), fecha: String(g.fecha), categoria: g.categoria as string | null }));
   const filas: Fila[] = [];
   for (let anio = 2026; anio <= Number(fechaMadrid(ahora).slice(0, 4)); anio++) {

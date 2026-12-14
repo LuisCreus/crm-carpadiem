@@ -86,5 +86,13 @@ describe("P&L", () => {
     expect(categoriaIngreso(boda, { tipo: "resto", descripcion: "Resto del evento" })).toBe("Carpas beduinas + Tarima");
     expect(categoriaIngreso(boda, { tipo: "mensualidad" })).toBe("Alquiler");
     expect(categoriaIngreso(undefined, { tipo: "otra", descripcion: "Comisión boda" })).toBe("Comisión");
+    // Sin evento y sin descripción: según el concepto que sale en la factura
+    const suelta = (concepto: string) => categoriaIngreso(undefined, { tipo: "otra", descripcion: null, concepto });
+    expect(suelta("Venta de 20 m2 de tarima")).toBe("Tarima");
+    expect(suelta("Comisión por la boda de Carlota")).toBe("Comisión");
+    expect(suelta("Alquiler de la nave en agosto")).toBe("Alquiler");
+    expect(suelta("Honorarios correspondientes a servicio de CARPAS en JUNIO de 2026")).toBe("Otros");
+    // En las de un evento el concepto no cuenta: manda el material del evento
+    expect(categoriaIngreso(boda, { tipo: "resto", concepto: "Comisión" })).toBe("Carpas beduinas + Tarima");
   });
 });
