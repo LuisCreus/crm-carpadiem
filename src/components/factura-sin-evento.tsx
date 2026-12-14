@@ -18,7 +18,6 @@ import { formatoEuros, leerEuros } from "@/lib/formato";
 import { crearClienteNavegador } from "@/lib/supabase/client";
 
 const FISCALES = "fact_nombre, fact_nif, fact_domicilio, fact_cp_ciudad, fact_email";
-const plano = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }: {
   cerrar: () => void;
@@ -32,9 +31,6 @@ export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }:
   const [domicilio, setDomicilio] = useState(factura?.fact_domicilio ?? "");
   const [cpCiudad, setCpCiudad] = useState(factura?.fact_cp_ciudad ?? "");
   const [email, setEmail] = useState(factura?.fact_email ?? "");
-  // Cliente del CRM con el que queda enlazada: solo si se eligió de la lista y el nombre sigue siendo el suyo
-  const [enlace, setEnlace] = useState<{ id: string; nombre: string } | null>(
-    factura?.cliente_id ? { id: factura.cliente_id, nombre: factura.fact_nombre ?? "" } : null);
   const [concepto, setConcepto] = useState(factura?.concepto ?? "");
   const [importe, setImporte] = useState(factura ? String(factura.importe).replace(".", ",") : "");
   const [iva, setIva] = useState(String(factura?.iva_pct ?? 21));
@@ -52,24 +48,16 @@ export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }:
   }, []);
   const sugerencias = useMemo<Sugerencia[]>(() => destinatarios.map((d) => ({ id: d.clave, texto: d.texto, detalle: d.detalle })), [destinatarios]);
 
+  // Elegir una sugerencia solo copia sus datos: la factura no queda enlazada con ningún cliente del CRM
+  // (los datos de facturación de un cliente a veces son los de otra empresa, la que paga su evento)
   function elegir(s: Sugerencia) {
     const d = destinatarios.find((x) => x.clave === s.id);
     if (!d) return;
-    const elegido = d.fact_nombre ?? d.texto;
-    setNombre(elegido);
+    setNombre(d.fact_nombre ?? d.texto);
     setNif(d.fact_nif ?? "");
     setDomicilio(d.fact_domicilio ?? "");
     setCpCiudad(d.fact_cp_ciudad ?? "");
     setEmail(d.fact_email ?? "");
-    setEnlace(d.cliente_id ? { id: d.cliente_id, nombre: elegido } : null);
-  }
-
-  function escribirNombre(texto: string) {
-    setNombre(texto);
-    // Completar o acortar el nombre elegido no cambia de quién es; escribir otro nombre, sí
-    if (!enlace) return;
-    const [a, b] = [plano(texto), plano(enlace.nombre)];
-    if (!a || !b || !(a.includes(b) || b.includes(a))) setEnlace(null);
   }
 
   const base = leerEuros(importe);
@@ -82,7 +70,7 @@ export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }:
     if (base === null || base <= 0) return void toast.error("Escribe el importe sin IVA");
     if (!importesBien) return void toast.error("Revisa el IVA");
     const datos = {
-      cliente_id: enlace?.id ?? null, concepto: concepto.trim(), importe: base, iva_pct: ivaPct,
+      concepto: concepto.trim(), importe: base, iva_pct: ivaPct,
       fact_nombre: nombre.trim(), fact_nif: nif.replace(/\s/g, "").toUpperCase(), fact_domicilio: domicilio.trim() || null,
       fact_cp_ciudad: cpCiudad.trim() || null, fact_email: email.trim() || null,
     };
@@ -96,7 +84,7 @@ export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }:
       // El id se decide aquí para que la lista sepa cuál es la nueva y abra «Emitir» en cuanto aparezca
       const id = crypto.randomUUID();
       alCrear?.(id);
-      const r = await sb.from("facturas").insert({ id, ...datos, evento_id: null, sin_evento: true, tipo: "otra" });
+      const r = await sb.from("facturas").insert({ id, ...datos, evento_id: null, cliente_id: null, sin_evento: true, tipo: "otra" });
       if (r.error) {
         alCrear?.(null);
         return void toast.error(r.error.message);
@@ -120,7 +108,7 @@ export function DialogoFacturaSinEvento({ cerrar, factura, alCrear, alGuardar }:
           <Campo id="fs-nombre" etiqueta="A quién se factura (nombre o razón social)" className="sm:col-span-2">
             <Autocompletar id="fs-nombre" required autoFocus={!factura} valor={nombre} sugerencias={sugerencias}
               placeholder="Escribe el nombre: salen clientes, proveedores y a quien ya has facturado"
-              onTexto={escribirNombre} onElegir={elegir} />
+              onTexto={setNombre} onElegir={elegir} />
           </Campo>
           <Campo id="fs-nif" etiqueta="DNI / NIF">
             <Input id="fs-nif" required value={nif} onChange={(e) => setNif(e.target.value)} />

@@ -38,6 +38,7 @@ describe("facturación", () => {
     const sin = { fact_nombre: null, fact_nif: null, fact_domicilio: null, fact_cp_ciudad: null, fact_email: null };
     const lista = destinatariosFactura(
       [
+        { id: "c0", nombre: "Aniversario Zoe", ...sin, fact_nombre: "Zoe Eventos S.L.", fact_nif: "B22222222" },
         { id: "c1", nombre: "Boda Carlota", ...sin, fact_nombre: "Carlota Durán Pérez", fact_nif: "12345678Z", fact_cp_ciudad: "28033 Madrid" },
         { id: "c2", nombre: "Marta López", ...sin },
       ],
@@ -50,15 +51,17 @@ describe("facturación", () => {
         { id: "p1", nombre: "GILCA SOUND SL", nif: "B11111111", email: null }, // ya sale por facturado (mismo NIF)
         { id: "p2", nombre: "David Mendoza", nif: "87654321X", email: "david@montajes.test" },
       ]);
-    expect(lista.map((d) => [d.texto, d.detalle, d.cliente_id])).toEqual([
-      ["Carlota Durán Pérez", "12345678Z · cliente: Boda Carlota", "c1"],
-      ["Gilca Sound S.L.", "B11111111 · ya facturado", null],
-      ["Marta López", "cliente · faltan sus datos de facturación", "c2"],
-      ["David Mendoza", "87654321X · proveedor", null],
+    // Los clientes con datos, por el nombre de facturación (que es el que se ve), no por el del cliente
+    expect(lista.map((d) => [d.texto, d.detalle])).toEqual([
+      ["Carlota Durán Pérez", "12345678Z · cliente: Boda Carlota"],
+      ["Zoe Eventos S.L.", "B22222222 · cliente: Aniversario Zoe"],
+      ["Gilca Sound S.L.", "B11111111 · ya facturado"],
+      ["Marta López", "cliente · faltan sus datos de facturación"],
+      ["David Mendoza", "87654321X · proveedor"],
     ]);
     expect(lista[0]).toMatchObject({ fact_nif: "12345678Z", fact_cp_ciudad: "28033 Madrid" });
-    expect(lista[1].fact_email).toBe("admin@gilca.test");
-    expect(lista[3]).toMatchObject({ fact_nombre: "David Mendoza", fact_nif: "87654321X", fact_email: "david@montajes.test" });
+    expect(lista[2].fact_email).toBe("admin@gilca.test");
+    expect(lista[4]).toMatchObject({ fact_nombre: "David Mendoza", fact_nif: "87654321X", fact_email: "david@montajes.test" });
   });
 
   it("texto del correo con el total con IVA", () => {

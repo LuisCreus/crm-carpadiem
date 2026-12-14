@@ -19,7 +19,8 @@ export function tipoFacturaTexto(f: Pick<Factura, "tipo" | "evento_id">): string
 // ---------------------------------------------------------------------
 // Salen, por este orden: los clientes con datos de facturación, a quien ya se ha facturado,
 // el resto de clientes y los proveedores. Sin repetir: manda el NIF y, si no, el nombre.
-export type Destinatario = DatosFacturacion & { clave: string; cliente_id: string | null; texto: string; detalle: string };
+// Solo sirven para copiar los datos: la factura no queda enlazada con el cliente ni con el proveedor.
+export type Destinatario = DatosFacturacion & { clave: string; texto: string; detalle: string };
 
 const claveNombre = (s: string | null) => (s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const claveNif = (nif: string | null) => (nif ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -40,10 +41,11 @@ export function destinatariosFactura(
   };
   const porNombre = <T extends { nombre: string }>(l: T[]) => [...l].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
-  for (const c of porNombre(clientes.filter((x) => x.fact_nombre))) {
+  // Por el nombre que se ve en la lista (el de facturación), no por el del cliente
+  for (const c of clientes.filter((x) => x.fact_nombre).sort((a, b) => a.fact_nombre!.localeCompare(b.fact_nombre!, "es"))) {
     const otroNombre = claveNombre(c.nombre) !== claveNombre(c.fact_nombre);
     anadir({
-      clave: `cliente:${c.id}`, cliente_id: c.id, texto: c.fact_nombre!,
+      clave: `cliente:${c.id}`, texto: c.fact_nombre!,
       detalle: [c.fact_nif, otroNombre ? `cliente: ${c.nombre}` : "cliente"].filter(Boolean).join(" · "),
       fact_nombre: c.fact_nombre, fact_nif: c.fact_nif, fact_domicilio: c.fact_domicilio, fact_cp_ciudad: c.fact_cp_ciudad, fact_email: c.fact_email,
     });
@@ -51,20 +53,20 @@ export function destinatariosFactura(
   facturadas.forEach((f, i) => {
     if (!f.fact_nombre) return;
     anadir({
-      clave: `factura:${i}`, cliente_id: null, texto: f.fact_nombre,
+      clave: `factura:${i}`, texto: f.fact_nombre,
       detalle: [f.fact_nif, "ya facturado"].filter(Boolean).join(" · "),
       fact_nombre: f.fact_nombre, fact_nif: f.fact_nif, fact_domicilio: f.fact_domicilio, fact_cp_ciudad: f.fact_cp_ciudad, fact_email: f.fact_email,
     });
   });
   for (const c of porNombre(clientes.filter((x) => !x.fact_nombre))) {
     anadir({
-      clave: `cliente:${c.id}`, cliente_id: c.id, texto: c.nombre, detalle: "cliente · faltan sus datos de facturación",
+      clave: `cliente:${c.id}`, texto: c.nombre, detalle: "cliente · faltan sus datos de facturación",
       fact_nombre: c.nombre, fact_nif: null, fact_domicilio: null, fact_cp_ciudad: null, fact_email: null,
     });
   }
   for (const p of porNombre(proveedores)) {
     anadir({
-      clave: `proveedor:${p.id}`, cliente_id: null, texto: p.nombre, detalle: [p.nif, "proveedor"].filter(Boolean).join(" · "),
+      clave: `proveedor:${p.id}`, texto: p.nombre, detalle: [p.nif, "proveedor"].filter(Boolean).join(" · "),
       fact_nombre: p.nombre, fact_nif: p.nif, fact_domicilio: null, fact_cp_ciudad: null, fact_email: p.email,
     });
   }
