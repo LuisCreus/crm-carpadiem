@@ -13,6 +13,7 @@ import { textoFalta } from "@/lib/disponibilidad";
 import { nombreDe, useListas } from "@/hooks/use-listas";
 import { useTablaEnVivo } from "@/hooks/use-tabla-en-vivo";
 import { uno } from "@/lib/datos/tipos";
+import { mesDeProyecto, type FacturaProyecto, type MesProyecto } from "@/lib/cuotas";
 import { formatoEuros, hoyMadrid } from "@/lib/formato";
 import { MESES, type PrecisionFecha } from "@/lib/negocio";
 import {
@@ -31,6 +32,8 @@ type Tarjeta = ItemFecha & {
   importe: number | null;
   clase: "confirmado" | "seguro" | "pendiente";
   cobro?: { texto: string; completo: boolean };
+  // Proyecto de larga duración: lo que le toca cada mes ("aaaa-mm"), en vez de un importe único
+  mesProyecto?: (mes: string) => MesProyecto;
   montaje?: string | null; // fecha y hora (ISO) del montaje
   desmontaje?: string | null;
   avisos?: string[]; // falta material (carpas, tarima, sombrillas)
@@ -43,6 +46,20 @@ type PresuPendiente = {
 };
 
 const mayus = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const claveMes = (m: MesPeriodo) => `${m.anio}-${String(m.mes).padStart(2, "0")}`;
+
+// Importe de una tarjeta en un mes: un evento cuenta entero en el mes en que empieza; un proyecto
+// de larga duración, cada mes lo suyo (su mensualidad)
+const importeEnMes = (t: Tarjeta, m: MesPeriodo) => (t.mesProyecto ? t.mesProyecto(claveMes(m))?.importe ?? 0 : empiezaEnMes(t, m) ? t.importe ?? 0 : 0);
+
+// Texto de cobro de un proyecto en un mes: "670 € cobrado", "pendiente 670 €", "670 € sin facturar"…
+function cobroDelMes(p: MesProyecto, futuro: boolean): { texto: string; completo: boolean } {
+  if (!p) return { texto: "sin importe", completo: false };
+  const falta = Math.round((p.importe - p.cobrado) * 100) / 100;
+  if (falta <= 0) return { texto: `${formatoEuros(p.importe)} cobrado`, completo: true };
+  if (p.sinFacturar >= falta) return { texto: `${formatoEuros(falta)} ${futuro ? "previsto" : "sin facturar"}`, completo: false };
+  return { texto: p.cobrado > 0 ? `faltan ${formatoEuros(falta)}` : `pendiente ${formatoEuros(falta)}`, completo: false };
+}
 
 export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
   const listas = useListas();
@@ -59,15 +76,35 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
       .eq("estado", "pendiente").is("deleted_at", null);
     return (data ?? []).map((p) => ({ ...p, cliente: uno(p.cliente) })) as PresuPendiente[];
   });
+  // Facturas emitidas de los proyectos de larga duración: en el calendario, cada mes enseña la suya
+  const facturasProyectos = useTablaEnVivo<FacturaProyecto & { evento_id: string }>(["facturas"], async (sb) => {
+    const { data, error } = await sb.from("facturas")
+      .select("evento_id, tipo, importe, estado, fecha_emision, descripcion, concepto, evento:eventos!inner(es_larga_duracion)")
+      .is("deleted_at", null).neq("estado", "prevista").eq("evento.es_larga_duracion", true);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((f) => ({
+      evento_id: f.evento_id as string, tipo: f.tipo as string, importe: Number(f.importe), estado: f.estado as string,
+      fecha_emision: f.fecha_emision as string | null, descripcion: f.descripcion as string | null, concepto: f.concepto as string | null,
+    }));
+  });
 
   const tarjetas = useMemo<Tarjeta[]>(() => {
-    const ev: Tarjeta[] = eventos.datos.filter((e) => e.estado === "activo").map((e) => ({
-      id: e.id, href: `/eventos/${e.id}`, fecha_precision: e.fecha_precision, inicio: e.fecha_inicio, fin: e.fecha_fin,
-      cliente: e.cliente?.nombre ?? "", tipo: nombreDe(listas.tiposEvento, e.tipo_evento), material: e.material ?? "",
-      lugar: [e.ubicacion, e.provincia].filter(Boolean).join(", "), importe: e.importe,
-      clase: e.modalidad, cobro: textoCobro(e, formatoEuros), montaje: e.montaje_inicio, desmontaje: e.desmontaje_inicio,
-      avisos: disponible.avisos.get(e.id),
-    }));
+    const ev: Tarjeta[] = eventos.datos.filter((e) => e.estado === "activo").map((e) => {
+      // Proyecto de larga duración con cuota o con facturas: cada mes, lo suyo
+      const suyas = e.es_larga_duracion ? facturasProyectos.datos.filter((f) => f.evento_id === e.id) : [];
+      const cuota = e.cuota_mensual !== null && e.cuota_mensual !== undefined ? Number(e.cuota_mensual) : null;
+      const porMeses = e.es_larga_duracion && (suyas.length > 0 || (e.cuotas?.length ?? 0) > 0 || cuota !== null);
+      return {
+        id: e.id, href: `/eventos/${e.id}`, fecha_precision: e.fecha_precision, inicio: e.fecha_inicio, fin: e.fecha_fin,
+        cliente: e.cliente?.nombre ?? "", tipo: nombreDe(listas.tiposEvento, e.tipo_evento), material: e.material ?? "",
+        lugar: [e.ubicacion, e.provincia].filter(Boolean).join(", "), importe: e.importe,
+        clase: e.modalidad, cobro: textoCobro(e, formatoEuros), montaje: e.montaje_inicio, desmontaje: e.desmontaje_inicio,
+        avisos: disponible.avisos.get(e.id),
+        mesProyecto: porMeses
+          ? (mes: string) => mesDeProyecto(mes, suyas, { inicio: e.fecha_inicio, fin: e.fecha_fin, cuotas: e.cuotas ?? [], cuota })
+          : undefined,
+      };
+    });
     if (!verPendientes) return ev;
     return [...ev, ...pendientes.datos.map((p): Tarjeta => ({
       id: p.id, href: `/presupuestos/${p.id}`, fecha_precision: p.fecha_precision, inicio: p.fecha_evento, fin: p.fecha_fin,
@@ -75,7 +112,7 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
       lugar: [p.ubicacion, p.provincia].filter(Boolean).join(", "), importe: p.importe !== null ? Number(p.importe) : null, clase: "pendiente",
       avisos: disponible.avisos.get(p.id),
     }))];
-  }, [eventos.datos, pendientes.datos, verPendientes, listas.tiposEvento, disponible.avisos]);
+  }, [eventos.datos, pendientes.datos, facturasProyectos.datos, verPendientes, listas.tiposEvento, disponible.avisos]);
   // Días en los que lo ya confirmado pide más material del que hay (de hoy en adelante)
   const faltasProximas = disponible.faltasConfirmadas.filter((f) => f.hasta >= hoy);
 
@@ -84,15 +121,16 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
     const cerrados = delMes.filter((t) => t.clase !== "pendiente");
     return {
       ...m,
-      clave: `${m.anio}-${String(m.mes).padStart(2, "0")}`,
+      clave: claveMes(m),
       tarjetas: delMes,
       n: cerrados.length,
-      total: cerrados.filter((t) => empiezaEnMes(t, m)).reduce((s, t) => s + (t.importe ?? 0), 0),
+      total: cerrados.reduce((s, t) => s + importeEnMes(t, m), 0),
     };
   });
   // Eventos cerrados sin fecha: no caben en ningún mes, pero no se pueden perder de vista
   const sinFecha = tarjetas.filter((t) => t.clase !== "pendiente" && (t.fecha_precision === "por_definir" || !t.inicio));
-  const totalN = meses.reduce((s, m) => s + m.n, 0);
+  // Un evento que ocupa varios meses (o un proyecto de larga duración) sale en cada uno, pero es uno solo
+  const totalN = new Set(meses.flatMap((m) => m.tarjetas.filter((t) => t.clase !== "pendiente").map((t) => t.id))).size;
   const totalImporte = meses.reduce((s, m) => s + m.total, 0);
 
   if (mesDetalle) {
@@ -197,6 +235,7 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
 
 function TarjetaEvento({ t, mes }: { t: Tarjeta; mes: MesPeriodo }) {
   const pendiente = t.clase === "pendiente";
+  const cobro = t.mesProyecto ? cobroDelMes(t.mesProyecto(claveMes(mes)), claveMes(mes) > hoyMadrid().slice(0, 7)) : t.cobro;
   return (
     <Link href={t.href}
       className={cn("block rounded-lg border px-2.5 py-2 text-xs leading-snug",
@@ -216,7 +255,7 @@ function TarjetaEvento({ t, mes }: { t: Tarjeta; mes: MesPeriodo }) {
       ))}
       <div className="mt-0.5 flex justify-between gap-2 text-muted-foreground">
         <span className="truncate">{t.lugar}</span>
-        {t.cobro && <span className={cn("shrink-0", t.cobro.completo && "text-[#25683D]")}>{t.cobro.completo ? "● " : "○ "}{t.cobro.texto}</span>}
+        {cobro && <span className={cn("shrink-0", cobro.completo && "text-[#25683D]")}>{cobro.completo ? "● " : "○ "}{cobro.texto}</span>}
       </div>
     </Link>
   );
