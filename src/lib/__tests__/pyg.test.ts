@@ -60,6 +60,35 @@ describe("P&L", () => {
     expect(p.ebitda.meses[ago]).toBe(4370 - 250 - 1100);
   });
 
+  it("salen todas las partidas de coste de la lista, en su orden y aunque estén a cero (como en el Excel)", () => {
+    const lista: Nombres = {
+      tiposEvento: new Map(),
+      categorias: new Map([
+        ["director", { nombre: "Sueldo del director", tipo: "fijo" }], ["montadores", { nombre: "Montadores", tipo: "variable" }],
+        ["furgoneta", { nombre: "Alquiler de furgoneta", tipo: "variable" }], ["almacen", { nombre: "Almacén", tipo: "fijo" }],
+        ["seguro", { nombre: "Seguro de responsabilidad civil", tipo: "fijo" }], ["gestoria", { nombre: "Gestoría", tipo: "fijo" }],
+        ["material_carpas", { nombre: "Material de carpas (inversión)", tipo: "fijo" }],
+        ["antigua", { nombre: "Categoría antigua", tipo: "fijo", activo: false }], ["baja", { nombre: "Otra de baja", tipo: "fijo", activo: false }],
+      ]),
+    };
+    const gastos: GastoPyg[] = [
+      { evento_id: null, base: 250, fecha: "2026-03-26", categoria: "gestoria" },
+      { evento_id: null, base: 40, fecha: "2026-03-10", categoria: "antigua" }, // dada de baja, pero con importe
+      { evento_id: null, base: 15, fecha: "2026-05-02", categoria: null },
+      { evento_id: "e", base: 300, fecha: "2026-06-01", categoria: "furgoneta" },
+      { evento_id: "e", base: 60, fecha: "2026-06-01", categoria: "almacen" }, // un gasto general cargado a un evento
+      { evento_id: null, base: 1100, fecha: "2026-03-31", categoria: "director" },
+      { evento_id: null, base: 5000, fecha: "2026-03-31", categoria: "material_carpas" },
+    ];
+    const p = calcularPyg(2026, [evento({})], gastos, [], [], [], lista);
+    // Fijos: los de la lista en su orden (no por importe), el seguro aunque esté a cero; detrás lo que no está en la lista
+    expect(p.porFijo.map((f) => [f.nombre, f.total])).toEqual([
+      ["Almacén", 0], ["Seguro de responsabilidad civil", 0], ["Gestoría", 250], ["Categoría antigua", 40], ["Sin categoría", 15],
+    ]);
+    expect(p.porVariable.map((f) => [f.nombre, f.total])).toEqual([["Montadores", 0], ["Alquiler de furgoneta", 300], ["Almacén", 60]]);
+    expect([p.fijos.total, p.variables.total, p.director.total]).toEqual([305, 360, 1100]); // el CAPEX no es gasto del año
+  });
+
   it("el impuesto va sobre el acumulado y el mes con pérdidas compensa", () => {
     const facturas = [{ evento_id: null, importe: 1000, estado: "emitida", fecha_emision: "2026-02-10" }, { evento_id: null, importe: 3000, estado: "emitida", fecha_emision: "2026-03-10" }];
     const manual = [{ mes: "2026-01-01", concepto: "bonus" as const, importe: 2000 }];

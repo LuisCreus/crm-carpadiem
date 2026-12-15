@@ -26,13 +26,13 @@ export async function datosPyg(sb: SupabaseClient, anio: number): Promise<Datos>
     todas(() => sb.from("eventos").select("id, estado, fecha_precision, fecha_inicio, fecha_fin, importe, importe_retenido, es_larga_duracion, tipo_evento, material, cliente:clientes(nombre), presupuesto:presupuestos(uds_beduinas, uds_modulares, m2_tarima, uds_sombrillas, material)").is("deleted_at", null).order("id")),
     todas(() => sb.from("facturas").select("id, evento_id, importe, iva_pct, suplidos, estado, fecha_emision, codigo, tipo, descripcion, concepto, fact_nombre").is("deleted_at", null).order("id")),
     todas(() => sb.from("facturas_recibidas").select("id, evento_id, base, iva_pct, total, fecha, categoria, numero, estado, proveedor:proveedores(nombre)").is("deleted_at", null).order("id")),
-    sb.from("categorias_gasto").select("codigo, nombre, tipo"),
+    sb.from("categorias_gasto").select("codigo, nombre, tipo, activo").order("orden").order("nombre"),
     sb.from("tipos_evento").select("codigo, nombre"),
     sb.from("activos").select("id, nombre, coste, vida_anios, fecha_compra, cuota_manual, notas").order("fecha_compra"),
     sb.from("pyg_manual").select("mes, concepto, importe"),
   ]);
   for (const r of [cg, te, ac, pm]) if (r.error) throw new Error(r.error.message);
-  const categorias = new Map((cg.data ?? []).map((c) => [c.codigo as string, { nombre: c.nombre as string, tipo: c.tipo as string }]));
+  const categorias = new Map((cg.data ?? []).map((c) => [c.codigo as string, { nombre: c.nombre as string, tipo: c.tipo as string, activo: c.activo as boolean }]));
   const tipos = new Map((te.data ?? []).map((t) => [t.codigo as string, t.nombre as string]));
   const activos = (ac.data ?? []).map((a) => ({ ...a, coste: Number(a.coste), cuota_manual: a.cuota_manual === null ? null : Number(a.cuota_manual) })) as (Activo & { notas: string | null })[];
   const eventos = ev.map((e) => ({ ...e, cliente: (uno(e.cliente) as { nombre: string } | null)?.nombre ?? "", comision_pct: null,

@@ -20,7 +20,8 @@ import { crearClienteNavegador } from "@/lib/supabase/client";
 import { moverAPapelera } from "@/lib/datos/papelera";
 import { uno, type FacturaRecibida, type Proveedor } from "@/lib/datos/tipos";
 import { formatoEuros, formatoFecha, hoyMadrid, leerEuros } from "@/lib/formato";
-import { totalRecibida } from "@/lib/gastos";
+import { PROVEEDOR_NUEVO, totalRecibida } from "@/lib/gastos";
+import { buscarRepetida } from "@/lib/datos/repetidas";
 import { formatoIban, type DatosLeidos } from "@/lib/leer-factura";
 import { eventosCercanos } from "@/lib/emparejamiento";
 import { useUnaVez } from "@/hooks/use-una-vez";
@@ -49,6 +50,23 @@ export function useProveedores() {
     return (data ?? []) as Proveedor[];
   });
   return datos ?? [];
+}
+
+// Antes de guardar un gasto nuevo: si se parece a otro que ya está apuntado (mismo proveedor y
+// número, o mismo total en fechas cercanas), se pregunta. Si no se puede comprobar, no estorba.
+export async function confirmarSiRepetida(nueva: Parameters<typeof buscarRepetida>[1], desdeBanco = false): Promise<boolean> {
+  const r = await buscarRepetida(crearClienteNavegador(), nueva, desdeBanco).catch(() => null);
+  if (!r) return true;
+  const g = r.gasto;
+  const quien = g.proveedor ? `de ${g.proveedor}` : "sin proveedor";
+  const consejo = desdeBanco
+    ? "cancela y usa «Elegir factura» para enlazar este movimiento con él (si ya figura como pagado, marca «Ver también las ya marcadas como pagadas»)"
+    : "cancela y abre ese gasto: ahí puedes adjuntarle el PDF";
+  return window.confirm(r.motivo === "numero"
+    ? `Ya hay una factura ${quien} con el mismo número (${g.numero}): la del ${formatoFecha(g.fecha)}, por ${formatoEuros(g.total)}.\n\n`
+      + `Si es la misma, ${consejo}. Si es otra parte de esa factura (repartida entre varios eventos), acepta.\n\n¿Guardarla de todas formas?`
+    : `Puede que este gasto ya esté apuntado: hay uno ${quien} del ${formatoFecha(g.fecha)} por el mismo importe (${formatoEuros(g.total)}).\n\n`
+      + `Si es el mismo, ${consejo}.\n\n¿Guardarlo de todas formas?`);
 }
 
 export function EtiquetaGasto({ g, hoy }: { g: Pick<FacturaRecibida, "estado" | "vencimiento" | "fichero_pago_at">; hoy: string }) {
@@ -151,6 +169,8 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
     if (archivo && archivo.size > 4 * 1024 * 1024) return toast.error("El archivo pesa más de 4 MB");
     setGuardando(true);
     try {
+      // ¿Está ya apuntada? (las repetidas cuentan dos veces en la P&L)
+      if (!gasto && !(await confirmarSiRepetida({ proveedor_id: existente?.id ?? PROVEEDOR_NUEVO, numero: c.numero.trim() || null, fecha: c.fecha, total: total ?? base }))) return;
       const sb = crearClienteNavegador();
       // Archivo a 01. PENDIENTE SARA/02. RECIBIDAS
       let subido: { id: string; url: string; nombre: string } | null = null;

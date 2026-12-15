@@ -21,21 +21,24 @@ import { COLOR, GraficoBeneficio, GraficoIngresosGastos, Ranking } from "./grafi
 import { PestanasFinanzas } from "./pestanas";
 
 type ActivoFila = Activo & { factura_recibida_id: string | null; notas: string | null };
-type Datos = { eventos: EventoPyg[]; gastos: GastoPyg[]; facturas: FacturaRentabilidad[]; activos: ActivoFila[]; manual: Manual[] };
+// banco: de qué fecha a qué fecha está cargado el extracto (los gastos sin factura solo entran al conciliarlo)
+type Datos = { eventos: EventoPyg[]; gastos: GastoPyg[]; facturas: FacturaRentabilidad[]; activos: ActivoFila[]; manual: Manual[]; banco: { desde: string; hasta: string } | null };
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const euros = (n: number) => (n ? formatoEuros(Math.round(n)) : "—");
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)} %` : "—");
 
 function usePyg() {
-  const { datos, cargando } = useTablaEnVivo<Datos>(["eventos", "presupuestos", "facturas", "facturas_recibidas", "activos", "pyg_manual"], async (sb) => {
-    const [e, g, f, a, m] = await Promise.all([
+  const { datos, cargando } = useTablaEnVivo<Datos>(["eventos", "presupuestos", "facturas", "facturas_recibidas", "activos", "pyg_manual", "movimientos_banco"], async (sb) => {
+    const [e, g, f, a, m, b1, b2] = await Promise.all([
       sb.from("eventos").select("id, estado, fecha_precision, fecha_inicio, importe, importe_retenido, es_larga_duracion, tipo_evento, material, presupuesto:presupuestos(comision_pct, intermediario_id, uds_beduinas, uds_modulares, m2_tarima, uds_sombrillas, material)").is("deleted_at", null),
       sb.from("facturas_recibidas").select("evento_id, base, fecha, categoria").is("deleted_at", null),
       sb.from("facturas").select("evento_id, importe, estado, fecha_emision, tipo, descripcion, concepto").is("deleted_at", null),
       sb.from("activos").select("id, nombre, coste, vida_anios, fecha_compra, cuota_manual, factura_recibida_id, notas").order("fecha_compra"),
       sb.from("pyg_manual").select("mes, concepto, importe"),
+      sb.from("movimientos_banco").select("fecha").order("fecha").limit(1),
+      sb.from("movimientos_banco").select("fecha").order("fecha", { ascending: false }).limit(1),
     ]);
-    for (const r of [e, g, f, a, m]) if (r.error) throw new Error(r.error.message);
+    for (const r of [e, g, f, a, m, b1, b2]) if (r.error) throw new Error(r.error.message);
     return [{
       eventos: (e.data ?? []).map((x) => {
         const p = uno(x.presupuesto) as ({ comision_pct: number | null; intermediario_id: string | null } & FilaCantidades) | null;
@@ -49,6 +52,7 @@ function usePyg() {
       facturas: (f.data ?? []).map((x) => ({ ...x, importe: Number(x.importe) })),
       activos: (a.data ?? []).map((x) => ({ ...x, coste: Number(x.coste), cuota_manual: x.cuota_manual === null ? null : Number(x.cuota_manual) })),
       manual: (m.data ?? []).map((x) => ({ ...x, importe: Number(x.importe) })) as Manual[],
+      banco: b1.data?.[0] && b2.data?.[0] ? { desde: b1.data[0].fecha as string, hasta: b2.data[0].fecha as string } : null,
     }];
   });
   return { datos: datos[0], cargando };
@@ -58,7 +62,7 @@ function usePyg() {
 export function PantallaPyg({ esAdmin }: { esAdmin: boolean }) {
   const listas = useListas();
   const [anio, setAnio] = useState(Number(hoyMadrid().slice(0, 4)));
-  const [abiertos, setAbiertos] = useState<Set<string>>(new Set(["ingresos"]));
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set(["ingresos", "variables", "fijos"]));
   const [activo, setActivo] = useState<ActivoFila | "nuevo" | null>(null);
   const { datos, cargando } = usePyg();
 
@@ -182,6 +186,12 @@ export function PantallaPyg({ esAdmin }: { esAdmin: boolean }) {
             El impuesto se calcula sobre lo acumulado en el año (un mes con pérdidas compensa los siguientes).
             {" El sueldo del director sale de las facturas de Maketa."}{esAdmin && " Bonus e intereses: pulsa en la celda para escribirlos."}
           </p>
+          {datos.banco && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Los gastos que no tienen factura (seguro, peajes, gasolina, licencias…) solo entran al conciliar el banco: el extracto está cargado
+              del {formatoFecha(datos.banco.desde)} al <span className="font-medium text-foreground">{formatoFecha(datos.banco.hasta)}</span>. Lo posterior a esa fecha todavía no sale aquí.
+            </p>
+          )}
 
           <section className="mt-8">
             <div className="mb-3 flex items-end gap-3">

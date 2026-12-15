@@ -8,7 +8,7 @@ import { Cabecera } from "@/components/cabecera";
 import { Campo, claseSelect } from "@/components/campo";
 import { EstadoVacio } from "@/components/estado-vacio";
 import { Etiqueta } from "@/components/etiqueta-estado";
-import { useEventosOpciones, useProveedores } from "@/components/gastos";
+import { confirmarSiRepetida, useEventosOpciones, useProveedores } from "@/components/gastos";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,6 +18,7 @@ import type { DatosLeidos } from "@/lib/leer-factura";
 import { patronSugerido, proponer, remesasDe, type EmitidaC, type Propuesta, type RecibidaC, type ReglaC, type RemesaC } from "@/lib/conciliacion";
 import { SELECT_FACTURA_RECIBIDA, aFacturaRecibida, uno } from "@/lib/datos/tipos";
 import { totalFactura } from "@/lib/facturacion";
+import { PROVEEDOR_NUEVO } from "@/lib/gastos";
 import { formatoEuros, formatoFecha } from "@/lib/formato";
 import { crearClienteNavegador } from "@/lib/supabase/client";
 import { leerTodo } from "@/lib/supabase/leer-todo";
@@ -411,6 +412,8 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
     if (archivo && archivo.size > 4 * 1024 * 1024) return toast.error("El archivo pesa más de 4 MB");
     setGuardando(true);
     try {
+      // ¿Está ya apuntada esta factura? Entonces se enlaza con «Elegir factura», no se apunta otra vez
+      if (!(await confirmarSiRepetida({ proveedor_id: existente?.id ?? (c.proveedor.trim() ? PROVEEDOR_NUEVO : null), numero: c.numero.trim() || null, fecha: c.fecha, total }, true))) return;
       const sb = crearClienteNavegador();
       let subido: { id: string; url: string; nombre: string } | null = null;
       if (archivo) {

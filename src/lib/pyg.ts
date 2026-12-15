@@ -3,6 +3,7 @@
 //   · Ingresos: la base de cada factura emitida en el mes de su emisión (sin suplidos), por tipo de evento.
 //   · Costes variables: las facturas recibidas de un evento (o de categoría variable), en su mes.
 //   · Costes fijos: gastos generales en el mes de su factura. El material de carpas no: es CAPEX.
+//   · Salen todas las partidas de coste de la lista, en su orden y aunque estén a cero (como en el Excel).
 //   · Personal: el sueldo del director son las facturas de su categoría (Maketa); el bonus, a mano.
 //   · Intereses: a mano. Amortización: cada activo desde su mes de compra.
 //   · IS: 15 % hasta 2027 y 25 % desde 2028, sobre el beneficio acumulado del año.
@@ -64,7 +65,9 @@ function categoriaMaterial(t: string, c: Cantidades): string | null {
 export type GastoPyg = { evento_id: string | null; base: number; fecha: string; categoria: string | null };
 export type Activo = { id: string; nombre: string; coste: number; vida_anios: number; fecha_compra: string; cuota_manual: number | null };
 export type Manual = { mes: string; concepto: "director" | "bonus" | "intereses"; importe: number };
-export type Nombres = { tiposEvento: Map<string, string>; categorias: Map<string, { nombre: string; tipo: string }> };
+// Las categorías de gasto van en el orden en que salen en la P&L (el de la lista de Ajustes);
+// las dadas de baja (activo: false) solo salen si tienen algún importe.
+export type Nombres = { tiposEvento: Map<string, string>; categorias: Map<string, { nombre: string; tipo: string; activo?: boolean }> };
 
 export type Fila = { clave: string; nombre: string; meses: number[]; total: number };
 export type Pyg = {
@@ -117,7 +120,7 @@ export function calcularPyg(anio: number, eventos: EventoPyg[], gastos: GastoPyg
   };
   const ingresos = grupos(), variables = grupos(), fijos = grupos();
   const sueldo = ceros();
-  const nombreCategoria = (c: string | null) => (c ? nombres.categorias.get(c)?.nombre ?? c : "Sin categoría");
+  const nombreCategoria = (c: string) => (c === "sin" ? "Sin categoría" : nombres.categorias.get(c)?.nombre ?? c);
 
   const deEvento = new Map(eventos.map((e) => [e.id, e]));
   for (const f of facturas) {
@@ -132,8 +135,15 @@ export function calcularPyg(anio: number, eventos: EventoPyg[], gastos: GastoPyg
     sumar(esVariable ? variables : fijos, g.categoria ?? "sin", indice(g.fecha), g.base);
   }
 
-  const aFilas = (g: Map<string, number[]>, nombre: (c: string) => string) =>
-    [...g.entries()].map(([c, m]) => fila(c, nombre(c), m)).filter((f) => f.total !== 0 || f.meses.some((x) => x)).sort((a, b) => b.total - a.total);
+  // Todas las partidas de la lista, en su orden y aunque estén a cero: así se ve de un vistazo si falta
+  // alguna (el seguro, los peajes…). Detrás, de mayor a menor, lo que tiene importe y no está en la lista:
+  // categorías dadas de baja, gastos sin categoría o un gasto general cargado a un evento.
+  const aFilas = (g: Map<string, number[]>, variable: boolean) => {
+    const lista = [...nombres.categorias].filter(([c, x]) => (x.tipo === "variable") === variable && x.activo !== false && c !== CATEGORIA_CAPEX && c !== CATEGORIA_DIRECTOR).map(([c]) => c);
+    const aFila = (c: string) => fila(c, nombreCategoria(c), g.get(c) ?? ceros());
+    const resto = [...g.keys()].filter((c) => !lista.includes(c)).map(aFila).filter((f) => f.total !== 0 || f.meses.some((x) => x)).sort((a, b) => b.total - a.total);
+    return [...lista.map(aFila), ...resto];
+  };
   const total = (clave: string, nombre: string, filas: Fila[]) => fila(clave, nombre, ceros().map((_, i) => filas.reduce((s, f) => s + f.meses[i], 0)));
   const aMano = (concepto: Manual["concepto"]) => {
     const m = ceros();
@@ -145,8 +155,8 @@ export function calcularPyg(anio: number, eventos: EventoPyg[], gastos: GastoPyg
   const porTipo = [...CATEGORIAS_INGRESO, "Otros"]
     .map((c) => fila(c, c, ingresos.get(c) ?? ceros()))
     .filter((f) => f.clave !== "Otros" || f.meses.some((x) => x));
-  const porVariable = aFilas(variables, (c) => (c === "sin" ? "Sin categoría" : nombreCategoria(c)));
-  const porFijo = aFilas(fijos, (c) => (c === "sin" ? "Sin categoría" : nombreCategoria(c)));
+  const porVariable = aFilas(variables, true);
+  const porFijo = aFilas(fijos, false);
   const tIngresos = total("ingresos", "Ingresos", porTipo);
   const tVariables = total("variables", "Costes variables", porVariable);
   const margenBruto = restar("margen", "Margen bruto", tIngresos, tVariables);

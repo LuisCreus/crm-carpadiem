@@ -38,7 +38,7 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
     todas(() => sb.from("facturas").select("*, evento:eventos(cliente:clientes(nombre))").is("deleted_at", null)
       .order("anio", { nullsFirst: false }).order("numero", { nullsFirst: false }).order("id")),
     todas(() => sb.from("facturas_recibidas").select("*, proveedor:proveedores(nombre, nif), evento:eventos(cliente:clientes(nombre))").is("deleted_at", null).order("fecha").order("id")),
-    sb.from("categorias_gasto").select("codigo, nombre, tipo"),
+    sb.from("categorias_gasto").select("codigo, nombre, tipo, activo").order("orden").order("nombre"),
     sb.from("activos").select("*").order("fecha_compra"),
     sb.from("pyg_manual").select("mes, concepto, importe"),
     todas(() => sb.from("movimientos_banco").select("*, factura:facturas(codigo), recibida:facturas_recibidas(numero, proveedor:proveedores(nombre))").order("fecha").order("id")),
@@ -113,8 +113,8 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
 
 // P&L de cada año desde 2026 hasta el actual, línea a línea (como la pantalla de Finanzas)
 function cargarPyg(eventos: Fila[], facturas: Fila[], gastos: Fila[], activos: Activo[], manual: Manual[], tipos: Map<string, string>,
-  categorias: { codigo: string; nombre: string; tipo: string }[], ahora: Date): Fila[] {
-  const nombres = { tiposEvento: tipos, categorias: new Map(categorias.map((c) => [c.codigo, { nombre: c.nombre, tipo: c.tipo }])) };
+  categorias: { codigo: string; nombre: string; tipo: string; activo: boolean }[], ahora: Date): Fila[] {
+  const nombres = { tiposEvento: tipos, categorias: new Map(categorias.map((c) => [c.codigo, { nombre: c.nombre, tipo: c.tipo, activo: c.activo }])) };
   const ev = eventos.map((e) => ({ ...e, cliente: "", comision_pct: null, cantidades: cantidadesDe(uno(e.presupuesto) as FilaCantidades | null, e.material as string | null), importe: e.importe === null ? null : Number(e.importe), importe_retenido: e.importe_retenido === null ? null : Number(e.importe_retenido) })) as Parameters<typeof calcularPyg>[1];
   const fa = facturas.map((f) => ({ evento_id: f.evento_id as string | null, importe: Number(f.importe), estado: String(f.estado), fecha_emision: f.fecha_emision as string | null, tipo: f.tipo as string | null, descripcion: f.descripcion as string | null, concepto: f.concepto as string | null }));
   const ga = gastos.map((g) => ({ evento_id: g.evento_id as string | null, base: Number(g.base), fecha: String(g.fecha), categoria: g.categoria as string | null }));
