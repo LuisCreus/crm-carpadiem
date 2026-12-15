@@ -9,7 +9,7 @@ import { nombreDe, useListas } from "@/hooks/use-listas";
 import { useRentabilidad, type FacturaDetalle, type GastoDetalle } from "@/hooks/use-rentabilidad";
 import { formatoEuros, formatoFecha, hoyMadrid } from "@/lib/formato";
 import { MESES } from "@/lib/negocio";
-import { rentabilidadEvento, resumenMensual, type Rentabilidad } from "@/lib/rentabilidad";
+import { rentabilidadEvento, rentabilidadMedia, resumenMensual, type Rentabilidad } from "@/lib/rentabilidad";
 import { cn } from "@/lib/utils";
 import { PestanasFinanzas } from "../pestanas";
 import { RevisarEmparejamiento } from "./revisar";
@@ -27,6 +27,11 @@ export function ResumenRentabilidad() {
   const meses = useMemo(() => resumenMensual(anio, datos.eventos, datos.gastos, datos.facturas), [anio, datos]);
   const total = meses.reduce((s, m) => ({ ingresos: s.ingresos + m.ingresos, gastos: s.gastos + m.gastos }), { ingresos: 0, gastos: 0 });
   const margenTotal = total.ingresos - total.gastos;
+
+  // Rentabilidad bruta media: la de los eventos ya celebrados del año y, para comparar, la de todos los años
+  const hoy = hoyMadrid();
+  const media = useMemo(() => rentabilidadMedia(datos.eventos, datos.gastos, datos.facturas, hoy, anio), [datos, hoy, anio]);
+  const mediaTodos = useMemo(() => rentabilidadMedia(datos.eventos, datos.gastos, datos.facturas, hoy), [datos, hoy]);
 
   const eventos = useMemo(() => datos.eventos
     .filter((e) => e.estado !== "cancelado" && (e.es_larga_duracion || !e.fecha_inicio || e.fecha_inicio.startsWith(String(anio))))
@@ -46,7 +51,7 @@ export function ResumenRentabilidad() {
       </Cabecera>
       <PestanasFinanzas activa="rentabilidad" />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {([["Ingresos", total.ingresos], ["Gastos de eventos", total.gastos], ["Margen bruto", margenTotal]] as const).map(([t, v]) => (
           <div key={t} className="rounded-xl border bg-card p-4">
             <div className="text-xs text-muted-foreground">{t} {anio}</div>
@@ -54,6 +59,16 @@ export function ResumenRentabilidad() {
             {t === "Margen bruto" && <div className="text-xs text-muted-foreground">{pct(total.ingresos ? margenTotal / total.ingresos : null)} de los ingresos</div>}
           </div>
         ))}
+        <div className="rounded-xl border bg-card p-4">
+          <div className="text-xs text-muted-foreground">Rentabilidad bruta media {anio}</div>
+          <div className={cn("text-xl font-semibold", media.media !== null && (media.media < 0 ? "text-destructive" : "text-[#25683D]"))}>{pct(media.media)}</div>
+          {!cargando && (
+            <div className="text-xs text-muted-foreground">
+              {media.eventos === 0 ? `Ningún evento celebrado en ${anio}` : media.eventos === 1 ? "De 1 evento ya celebrado" : `Media de ${media.eventos} eventos ya celebrados`}
+              {mediaTodos.eventos > media.eventos && ` · todos los años: ${pct(mediaTodos.media)}`}
+            </div>
+          )}
+        </div>
       </div>
 
       <section className="mb-6 overflow-x-auto rounded-xl border bg-card">
@@ -125,6 +140,7 @@ export function ResumenRentabilidad() {
         </ul>
       )}
       <p className="mt-4 text-[13px] text-muted-foreground">Los costes fijos y de personal (gestoría, web, sueldos…) no se restan aquí: están en la pestaña P&amp;L.</p>
+      <p className="mt-1.5 text-[13px] text-muted-foreground">La rentabilidad bruta media es la media del % de margen de los eventos ya celebrados, y cada evento cuenta igual, sea grande o pequeño. No entran los que están por hacer (todavía no tienen gastos), los cancelados ni los proyectos de larga duración.</p>
     </>
   );
 }

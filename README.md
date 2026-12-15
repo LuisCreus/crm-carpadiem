@@ -31,6 +31,7 @@ CRM web de CARPADIEM IBÉRICA S.L. para gestionar leads, presupuestos (con la pl
 | Versiones | «Crear V02» ya no copia el Word: todas las versiones de un presupuesto usan el mismo Word y cada una guarda su PDF (V01, V02…). El PDF de otra versión no se pisa nunca | Hecha |
 | Avisos de Inicio | Los avisos salen agrupados por categorías que se despliegan (leads, presupuestos, montajes y eventos, facturas y cobros, pagos a proveedores). Cada aviso se puede «Quitar» (deja de salir para todo el equipo y se recupera desde «Quitados») y la próxima acción de un lead se marca como «Hecho» | Hecha |
 | Facturas sin evento | En Facturas, «Nueva factura» prepara una factura que no es de ningún evento (una venta, una comisión, un alquiler suelto…): a quién se factura (salen clientes, proveedores y a quien ya se ha facturado), concepto e importe, y se emite como las demás, con la misma numeración. No apunta cobros en ningún presupuesto, no sale en «Revisar emparejamiento» y en la P&L va a la categoría que diga su concepto (si no, «Otros») | Hecha |
+| Rentabilidad bruta media | En Finanzas → Rentabilidad, arriba, junto a ingresos, gastos y margen bruto: la media del % de margen de los eventos ya celebrados del año (cada evento cuenta igual, sea grande o pequeño) y, si hay eventos celebrados en otros años, la de todos. No entran los eventos por hacer (aún sin gastos), los cancelados ni los proyectos de larga duración | Hecha |
 
 ## Piezas
 

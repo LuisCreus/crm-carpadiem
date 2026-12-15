@@ -43,6 +43,26 @@ export function rentabilidadEvento(e: EventoRentabilidad, gastos: GastoRentabili
   return { ingresos: redondear(ingresos), gastos: redondear(gastado), comisionPrevista, margen, margenPct: ingresos > 0 ? margen / ingresos : null };
 }
 
+// ¿Ya se ha celebrado? Solo los eventos normales, sin cancelar y con fecha pasada: los que están por hacer
+// todavía no tienen gastos (saldrían al 100 %) y un proyecto de larga duración no es un evento.
+export function yaCelebrado(e: EventoRentabilidad, hoy: string): boolean {
+  if (e.estado !== "activo" || e.es_larga_duracion || !e.fecha_inicio || e.fecha_precision === "por_definir") return false;
+  // Si solo se sabe el mes, cuando el mes ha pasado
+  return e.fecha_precision === "mes" ? e.fecha_inicio.slice(0, 7) < hoy.slice(0, 7) : e.fecha_inicio < hoy;
+}
+
+// Rentabilidad bruta media: la media del % de margen de los eventos ya celebrados. Cada evento cuenta igual,
+// sea grande o pequeño (el % del margen total, en cambio, lo mueven los eventos grandes).
+// Con "anio", solo los eventos de ese año; sin él, los de todos los años.
+export function rentabilidadMedia(eventos: EventoRentabilidad[], gastos: GastoRentabilidad[], facturas: FacturaRentabilidad[], hoy: string,
+  anio?: number): { media: number | null; eventos: number } {
+  const porcentajes = eventos
+    .filter((e) => yaCelebrado(e, hoy) && (anio === undefined || e.fecha_inicio!.startsWith(String(anio))))
+    .map((e) => rentabilidadEvento(e, gastos, facturas).margenPct)
+    .filter((p): p is number => p !== null);
+  return { media: porcentajes.length ? porcentajes.reduce((s, p) => s + p, 0) / porcentajes.length : null, eventos: porcentajes.length };
+}
+
 export type Mes = { clave: string; ingresos: number; gastos: number; margen: number; eventos: number };
 
 // Mes a mes de un año (clave "aaaa-mm"; "sin-fecha" para los eventos sin fecha)
