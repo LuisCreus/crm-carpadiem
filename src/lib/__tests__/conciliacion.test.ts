@@ -40,6 +40,15 @@ describe("conciliación con el banco", () => {
   it("patrón propuesto para recordar un movimiento", () => {
     expect(patronSugerido("RECIBO MICROSOFT IRELAND OPERATIONS 4471")).toBe("MICROSOFT IRELAND");
     expect(patronSugerido("COMPRA TARJETA 4471 REPSOL ESTACION")).toBe("REPSOL ESTACION");
+    // Pagos con tarjeta en tiendas y gasolineras: el nombre de la tienda, no «MOVIL» ni «CONTACTLESS»
+    expect(patronSugerido("Pago Movil En Plasticos Resop, Madrid Es, Tarj. :*123456")).toBe("PLASTICOS RESOP");
+    expect(patronSugerido("Transaccion Contactless En Moeve Santa Ola, Santa Olalla Es, Tarj. :*123456")).toBe("MOEVE SANTA");
+  });
+
+  it("la regla recuerda que ese cargo viene con factura en papel", () => {
+    const regla: ReglaC = { id: "g2", patron: "PLASTICOS RESOP", categoria: "mantenimiento", proveedor_id: "p1", ignorar: false, en_papel: true };
+    expect(proponer(mov("Pago Movil En Plasticos Resop, Madrid Es, Tarj. :*123456", -300.42), emitidas, recibidas, [...reglas, regla]))
+      .toEqual({ tipo: "regla", regla });
   });
 });
 

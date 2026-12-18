@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROVEEDOR_NUEVO, gastosEvento, posibleRepetida, totalRecibida, type GastoApuntado } from "../gastos";
+import { PROVEEDOR_NUEVO, baseDesdeTotal, documentoDe, gastosEvento, posibleRepetida, totalRecibida, type GastoApuntado } from "../gastos";
 
 describe("gastos", () => {
   it("total a pagar con IVA y retención de IRPF", () => {
@@ -9,6 +9,26 @@ describe("gastos", () => {
 
   it("gastos de un evento, sin IVA", () => {
     expect(gastosEvento([{ base: 250 }, { base: 66.63 }, { base: 45.61 }])).toBe(362.24);
+  });
+
+  it("base de un cargo del banco del que se sabe el total: la factura en papel, con su IVA", () => {
+    // 300,42 € pagados con tarjeta en una tienda, con factura al 21 %
+    expect(baseDesdeTotal(300.42, 21)).toBe(248.28);
+    expect(totalRecibida(baseDesdeTotal(300.42, 21), 21, 0)).toBe(300.42);
+    // Sin factura (IVA 0 %), la base es lo pagado
+    expect(baseDesdeTotal(62.77, 0)).toBe(62.77);
+    expect(baseDesdeTotal(55, 10)).toBe(50);
+    // Con retención de IRPF: 1.000 + 21 % − 15 % = 1.060
+    expect(baseDesdeTotal(1060, 21, 15)).toBe(1000);
+  });
+
+  it("qué hay de cada gasto: el archivo, la factura en papel o nada", () => {
+    expect(documentoDe({ archivo_item_id: "01ABC", en_papel: false })).toBe("archivo");
+    expect(documentoDe({ archivo_item_id: null, en_papel: true })).toBe("papel");
+    // Si además se ha escaneado, manda el archivo
+    expect(documentoDe({ archivo_item_id: "01ABC", en_papel: true })).toBe("archivo");
+    expect(documentoDe({ archivo_item_id: null, en_papel: false })).toBe("ninguno");
+    expect(documentoDe({})).toBe("ninguno");
   });
 });
 

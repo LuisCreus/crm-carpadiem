@@ -208,19 +208,20 @@ export type FacturaRecibida = {
   remesa_id: string | null;
   archivo_item_id: string | null;
   archivo_nombre: string | null;
+  en_papel: boolean; // la factura está en papel: se entrega en mano a la gestoría y no se escanea
   comentarios: string | null;
   proveedor: { id: string; nombre: string; nif: string | null } | null;
   evento: { id: string; fecha_inicio: string | null; cliente: { nombre: string } | null } | null;
 };
 
 export const SELECT_FACTURA_RECIBIDA =
-  "id, proveedor_id, numero, fecha, vencimiento, concepto, evento_id, categoria, base, iva_pct, irpf_pct, total, iban, estado, fecha_pago, fichero_pago_at, remesa_id, archivo_item_id, archivo_nombre, comentarios, proveedor:proveedores(id, nombre, nif), evento:eventos(id, fecha_inicio, cliente:clientes(nombre))";
+  "id, proveedor_id, numero, fecha, vencimiento, concepto, evento_id, categoria, base, iva_pct, irpf_pct, total, iban, estado, fecha_pago, fichero_pago_at, remesa_id, archivo_item_id, archivo_nombre, en_papel, comentarios, proveedor:proveedores(id, nombre, nif), evento:eventos(id, fecha_inicio, cliente:clientes(nombre))";
 
 export function aFacturaRecibida(f: Record<string, unknown>): FacturaRecibida {
   const ev = uno(f.evento) as (FacturaRecibida["evento"] & { cliente: unknown }) | null;
   return {
     ...(f as FacturaRecibida),
-    base: Number(f.base), iva_pct: Number(f.iva_pct), irpf_pct: Number(f.irpf_pct), total: Number(f.total),
+    base: Number(f.base), iva_pct: Number(f.iva_pct), irpf_pct: Number(f.irpf_pct), total: Number(f.total), en_papel: Boolean(f.en_papel),
     proveedor: uno(f.proveedor) as FacturaRecibida["proveedor"],
     evento: ev && { ...ev, cliente: uno(ev.cliente) as { nombre: string } | null },
   };

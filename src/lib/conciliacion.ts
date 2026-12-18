@@ -14,7 +14,8 @@ export function remesasDe(recibidas: RecibidaC[]): RemesaC[] {
   for (const f of recibidas) if (f.remesa_id) grupos.set(f.remesa_id, [...(grupos.get(f.remesa_id) ?? []), f]);
   return [...grupos].map(([id, fs]) => ({ id, recibidas: fs, total: Math.round(fs.reduce((s, f) => s + f.total, 0) * 100) / 100, fecha: fs[0].fichero_pago_at ?? null }));
 }
-export type ReglaC = { id: string; patron: string; categoria: string | null; proveedor_id: string | null; ignorar: boolean };
+// en_papel: lo que casa con la regla suele venir con factura en papel (se apunta con su IVA, sin adjuntar nada)
+export type ReglaC = { id: string; patron: string; categoria: string | null; proveedor_id: string | null; ignorar: boolean; en_papel?: boolean };
 
 export type Propuesta =
   | { tipo: "cobro"; factura: EmitidaC; seguro: boolean }
@@ -80,8 +81,10 @@ export function proponer(
 }
 
 // Patrón que se propone para recordar un movimiento: las primeras palabras con letras
-// ("RECIBO MICROSOFT IRELAND OPERATIONS 4471" → "MICROSOFT IRELAND")
-const GENERICAS = new Set(["RECIBO", "TRANSFERENCIA", "TRANSF", "PAGO", "COMPRA", "TARJETA", "CARGO", "ADEUDO", "DOMICILIADO", "A", "FAVOR", "EN", "CON", "POR", "SEPA", "BIZUM", "OPERACION"]);
+// ("RECIBO MICROSOFT IRELAND OPERATIONS 4471" → "MICROSOFT IRELAND"; un pago con tarjeta en una
+// tienda, "PAGO MOVIL EN PLASTICOS RESOP, MADRID ES, TARJ. …" → "PLASTICOS RESOP")
+const GENERICAS = new Set(["RECIBO", "TRANSFERENCIA", "TRANSF", "PAGO", "COMPRA", "TARJETA", "TARJ", "CARGO", "ADEUDO", "DOMICILIADO", "A", "FAVOR", "EN", "CON", "POR", "SEPA", "BIZUM", "OPERACION",
+  "MOVIL", "TRANSACCION", "CONTACTLESS", "INMEDIATA"]);
 export function patronSugerido(concepto: string): string {
   return normalizar(concepto).split(" ")
     .filter((p) => /[A-Z]/.test(p) && !/\d/.test(p) && !GENERICAS.has(p) && !PALABRAS_VACIAS.has(p))

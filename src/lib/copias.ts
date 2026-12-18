@@ -129,6 +129,7 @@ const HOJAS: { nombre: string; clave: keyof DatosCopia; columnas: Columna[] }[] 
       { titulo: "Fecha de pago", clave: "fecha_pago", ancho: 13, tipo: "fecha" },
       { titulo: "IBAN", clave: "iban", ancho: 30 },
       { titulo: "Archivo", clave: "archivo_nombre", ancho: 30 },
+      { titulo: "En papel", clave: "en_papel", ancho: 9 },
     ],
   },
   {

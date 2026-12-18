@@ -19,6 +19,7 @@ const UBICACION: Record<Ubicacion, string> = {
   trimestre: "Ya en su trimestre",
   otra: "En otra carpeta",
   sin_archivo: "Sin PDF",
+  papel: "En papel · se entrega en mano",
 };
 
 function Lista({ titulo, filas }: { titulo: string; filas: FilaGestoria[] }) {
@@ -73,6 +74,8 @@ export function PantallaGestoria() {
 
   const porPasar = datos?.filas.filter((f) => !f.pasadaAt) ?? [];
   const aMover = porPasar.filter((f) => f.ubicacion === "pendiente");
+  // Facturas en papel: no hay PDF que mover; se llevan en mano
+  const enMano = porPasar.filter((f) => f.ubicacion === "papel");
 
   async function pasar() {
     setPasando(true);
@@ -108,7 +111,7 @@ export function PantallaGestoria() {
           <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
             <div className="min-w-0 flex-1 text-sm">
               {porPasar.length
-                ? <><b>{porPasar.length}</b> {porPasar.length === 1 ? "factura por pasar" : "facturas por pasar"} · {aMover.length} PDF en PENDIENTE SARA</>
+                ? <><b>{porPasar.length}</b> {porPasar.length === 1 ? "factura por pasar" : "facturas por pasar"} · {aMover.length} PDF en PENDIENTE SARA{enMano.length > 0 && ` · ${enMano.length} en papel, para dar en mano`}</>
                 : "Todo este trimestre está pasado a la gestoría."}
             </div>
             {!soloLectura && <Button disabled={pasando} onClick={() => setConfirmar(true)}>{porPasar.length ? "Pasar a la gestoría" : "Volver a hacer el Excel"}</Button>}
@@ -142,6 +145,15 @@ export function PantallaGestoria() {
             <li>Guardar el Excel resumen del trimestre en {anio}/{t} TRIMESTRE.</li>
             <li>{datos?.correo ? `Preparar un borrador en Outlook ${datos.emailGestoria ? `para ${datos.emailGestoria}` : "(pon tú el destinatario)"} con el Excel adjunto.` : "El correo no está configurado: envía tú el Excel."}</li>
           </ol>
+          {enMano.length > 0 && (
+            <div className="rounded-lg border bg-background p-3 text-sm">
+              <b>{enMano.length === 1 ? "1 factura en papel" : `${enMano.length} facturas en papel`}</b>: no hay PDF que mover. En el Excel {enMano.length === 1 ? "sale" : "salen"} como
+              «En papel» y se {enMano.length === 1 ? "la" : "las"} das tú en mano a la gestoría:
+              <ul className="mt-1 list-disc pl-5 text-[13px] text-muted-foreground">
+                {enMano.map((f) => <li key={f.id}>{f.nombre} · {formatoFecha(f.fecha)} · {formatoEuros(f.total)}</li>)}
+              </ul>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmar(false)}>Cancelar</Button>
             <Button disabled={pasando} onClick={pasar}>{pasando ? "Pasando…" : "Sí, pasar a la gestoría"}</Button>

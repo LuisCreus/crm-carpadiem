@@ -20,7 +20,7 @@ import { crearClienteNavegador } from "@/lib/supabase/client";
 import { moverAPapelera } from "@/lib/datos/papelera";
 import { uno, type FacturaRecibida, type Proveedor } from "@/lib/datos/tipos";
 import { formatoEuros, formatoFecha, hoyMadrid, leerEuros } from "@/lib/formato";
-import { PROVEEDOR_NUEVO, totalRecibida } from "@/lib/gastos";
+import { PROVEEDOR_NUEVO, baseDesdeTotal, totalRecibida } from "@/lib/gastos";
 import { buscarRepetida } from "@/lib/datos/repetidas";
 import { formatoIban, type DatosLeidos } from "@/lib/leer-factura";
 import { eventosCercanos } from "@/lib/emparejamiento";
@@ -84,6 +84,8 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
   const archivoRef = useRef<HTMLInputElement>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [guardando, setGuardando] = useState(false);
+  // Factura en papel: no se adjunta nada porque se entrega en mano a la gestoría
+  const [papel, setPapel] = useState(gasto?.en_papel ?? false);
   const [c, setC] = useState({
     proveedor: gasto?.proveedor?.nombre ?? "",
     nif: gasto?.proveedor?.nif ?? "",
@@ -115,6 +117,8 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
   const categorias = useMemo(() => listas.categoriasGasto.filter((x) => x.tipo === tipo), [listas.categoriasGasto, tipo]);
   const base = leerEuros(c.base);
   const total = base !== null ? totalRecibida(base, Number(c.iva) || 0, Number(c.irpf) || 0) : null;
+  const conArchivo = Boolean(archivo || gasto?.archivo_item_id);
+  const enPapel = papel && !conArchivo;
 
   // Al elegir un proveedor guardado se rellenan su NIF, su IBAN y su categoría habitual
   function elegirProveedor(p: Proveedor) {
@@ -125,6 +129,7 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
   async function adjuntar(nuevo: File | null) {
     setArchivo(nuevo);
     if (!nuevo) return;
+    setPapel(false);
     if (!/\.pdf$/i.test(nuevo.name)) return toast.info("De las fotos no se pueden leer los datos: rellénalos a mano.");
     setLeyendo(true);
     try {
@@ -210,13 +215,15 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
         irpf_pct: Number(c.irpf) || 0,
         iban: datosProveedor.iban,
         comentarios: c.comentarios.trim() || null,
+        en_papel: enPapel,
         ...(subido ? { archivo_item_id: subido.id, archivo_url: subido.url, archivo_nombre: subido.nombre } : {}),
       };
       const r = gasto
         ? await sb.from("facturas_recibidas").update(fila).eq("id", gasto.id)
         : await sb.from("facturas_recibidas").insert(fila);
       if (r.error) throw new Error(r.error.message);
-      toast.success(subido ? `Guardada ✓ · ${subido.nombre} en PENDIENTE SARA/02. RECIBIDAS` : "Guardada ✓");
+      toast.success(subido ? `Guardada ✓ · ${subido.nombre} en PENDIENTE SARA/02. RECIBIDAS`
+        : enPapel ? "Guardada ✓ · factura en papel: se entrega en mano a la gestoría" : "Guardada ✓");
       cerrar();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "No se pudo guardar");
@@ -230,7 +237,7 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{gasto ? "Editar factura recibida" : "Factura recibida"}</DialogTitle>
-          <DialogDescription>Adjunta primero el PDF: se leen solos el NIF, el IBAN, el número, la fecha y los importes. Se guarda en 03. FINANCIERO/01. FACTURAS/01. PENDIENTE SARA/02. RECIBIDAS.</DialogDescription>
+          <DialogDescription>Adjunta primero el PDF: se leen solos el NIF, el IBAN, el número, la fecha y los importes. Se guarda en 03. FINANCIERO/01. FACTURAS/01. PENDIENTE SARA/02. RECIBIDAS. Si la tienes en papel, márcalo: no hace falta escanearla.</DialogDescription>
         </DialogHeader>
         <form id="form-gasto" onSubmit={guardar} className="grid gap-4 sm:grid-cols-2">
           <Campo id="g-archivo" etiqueta="Factura (PDF o foto)" className="sm:col-span-2">
@@ -242,6 +249,12 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
               <input ref={archivoRef} id="g-archivo" type="file" accept="application/pdf,image/*" className="hidden"
                 onChange={(e) => void adjuntar(e.target.files?.[0] ?? null)} />
             </div>
+            {!conArchivo && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={papel} onChange={(e) => setPapel(e.target.checked)} />
+                <span>La tengo en papel <span className="text-muted-foreground">· se la doy en mano a la gestoría, no hace falta escanearla</span></span>
+              </label>
+            )}
           </Campo>
           <Campo id="g-proveedor" etiqueta="Proveedor" className="sm:col-span-2">
             <Autocompletar id="g-proveedor" required autoFocus valor={c.proveedor} placeholder="Escribe el nombre: David…"
@@ -299,6 +312,16 @@ export function DialogoGasto({ cerrar, gasto, eventoId }: { cerrar: () => void; 
           <div className="rounded-lg border bg-background p-3 text-sm sm:col-span-2">
             Total a pagar: <b>{formatoEuros(total)}</b>
             <span className="text-muted-foreground"> · el IRPF es la retención que llevan algunas facturas de autónomos</span>
+            {/* Un gasto apuntado sin IVA (desde el banco) que resulta tener factura: se reparte lo pagado en base + IVA */}
+            {gasto && Number(gasto.iva_pct) === 0 && enPapel && total !== null && total > 0 && !(Number(c.iva) > 0) && (
+              <div className="mt-1.5 text-[13px]">
+                Está apuntada sin IVA.{" "}
+                <button type="button" className="font-medium underline underline-offset-2"
+                  onClick={() => setC((x) => ({ ...x, iva: "21", base: String(baseDesdeTotal(total, 21, Number(x.irpf) || 0)).replace(".", ",") }))}>
+                  Poner el 21 % sin cambiar el total
+                </button>
+              </div>
+            )}
           </div>
           <Campo id="g-comentarios" etiqueta="Comentarios" className="sm:col-span-2">
             <Textarea id="g-comentarios" rows={2} value={c.comentarios} onChange={(e) => set("comentarios", e.target.value)} />
@@ -375,6 +398,7 @@ export function LineaGasto({ g, mostrarEvento = true, seleccion }: {
             formatoFecha(g.fecha),
             nombreDe(listas.categoriasGasto, g.categoria),
             g.concepto,
+            g.en_papel && !g.archivo_item_id && "factura en papel",
             g.vencimiento && g.estado !== "pagada" && `vence ${formatoFecha(g.vencimiento)}`,
             g.fecha_pago && `pagada ${formatoFecha(g.fecha_pago)}`,
           ].filter((x) => x && x !== "—").join(" · ")}

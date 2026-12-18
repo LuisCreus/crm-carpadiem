@@ -34,6 +34,21 @@ describe("facturas recibidas", () => {
     expect(visibles.rows).toHaveLength(0);
   });
 
+  it("factura en papel: se apunta con su IVA y sin archivo; por defecto, ni los gastos ni las reglas del banco lo son", async () => {
+    const { rows } = await como(() => db.query<{ en_papel: boolean; total: string; archivo_item_id: string | null }>(
+      "insert into public.facturas_recibidas (base, iva_pct, en_papel) values (248.28, 21, true) returning en_papel, total::text, archivo_item_id"));
+    expect(rows[0]).toEqual({ en_papel: true, total: "300.42", archivo_item_id: null });
+    const otra = await como(() => db.query<{ en_papel: boolean }>("insert into public.facturas_recibidas (base) values (10) returning en_papel"));
+    expect(otra.rows[0].en_papel).toBe(false);
+    const { rows: columnas } = await db.query<{ table_name: string; column_default: string; is_nullable: string }>(
+      `select table_name, column_default, is_nullable from information_schema.columns
+        where table_schema = 'public' and column_name = 'en_papel' order by table_name`);
+    expect(columnas).toEqual([
+      { table_name: "facturas_recibidas", column_default: "false", is_nullable: "NO" },
+      { table_name: "reglas_banco", column_default: "false", is_nullable: "NO" },
+    ]);
+  });
+
   it("las categorías del Excel están cargadas", async () => {
     const { rows } = await db.query<{ n: number }>("select count(*)::int n from public.categorias_gasto where tipo = 'variable'");
     expect(rows[0].n).toBe(8);

@@ -10,12 +10,14 @@ import {
   TIPO_XLSX, asegurarCarpeta, elementoPorId, elementoPorRuta, listarCarpeta, moverRenombrar, rutaReal, sharepointConfigurado, subir,
 } from "@/lib/graph/sharepoint";
 import { correoConfigurado, crearBorrador } from "@/lib/graph/correo";
-import { CARPETA_PENDIENTE_SARA, carpetaTrimestre, excelTrimestre, nombreExcelTrimestre } from "@/lib/gestoria-excel";
+import { CARPETA_PENDIENTE_SARA, DOCUMENTO_GESTORIA, carpetaTrimestre, excelTrimestre, nombreExcelTrimestre } from "@/lib/gestoria-excel";
+import { documentoDe } from "@/lib/gastos";
 import { ESTADOS_FACTURA, totalFactura } from "@/lib/facturacion";
 import { rangoTrimestre } from "@/lib/rentabilidad";
 import { uno } from "@/lib/datos/tipos";
 
-export type Ubicacion = "pendiente" | "trimestre" | "otra" | "sin_archivo";
+// "papel": la factura está en papel y se entrega en mano a la gestoría (no hay PDF que mover)
+export type Ubicacion = "pendiente" | "trimestre" | "otra" | "sin_archivo" | "papel";
 export type FilaGestoria = {
   id: string; tipo: "emitida" | "recibida"; nombre: string; detalle: string; fecha: string; total: number;
   archivo: string | null; ubicacion: Ubicacion; pasadaAt: string | null;
@@ -30,7 +32,7 @@ async function cargar(anio: number, t: number) {
   const [em, re, aj] = await Promise.all([
     sb.from("facturas").select("id, codigo, numero, fecha_emision, fact_nombre, fact_nif, concepto, importe, iva_pct, suplidos, estado, pdf_item_id, pdf_nombre, gestoria_at")
       .is("deleted_at", null).neq("estado", "prevista").gte("fecha_emision", desde).lte("fecha_emision", hasta).order("numero"),
-    sb.from("facturas_recibidas").select("id, numero, fecha, concepto, base, iva_pct, irpf_pct, total, estado, archivo_item_id, archivo_nombre, gestoria_at, proveedor:proveedores(nombre, nif)")
+    sb.from("facturas_recibidas").select("id, numero, fecha, concepto, base, iva_pct, irpf_pct, total, estado, archivo_item_id, archivo_nombre, en_papel, gestoria_at, proveedor:proveedores(nombre, nif)")
       .is("deleted_at", null).gte("fecha", desde).lte("fecha", hasta).order("fecha"),
     sb.from("ajustes").select("email_gestoria").maybeSingle(),
   ]);
@@ -67,7 +69,8 @@ export async function verTrimestre(anio: number, t: number): Promise<{ ok: true;
       const p = uno(g.proveedor) as { nombre: string } | null;
       filas.push({
         id: g.id, tipo: "recibida", nombre: `${p?.nombre ?? "Proveedor"}${g.numero ? ` · nº ${g.numero}` : ""}`, detalle: g.concepto ?? "", fecha: g.fecha,
-        total: Number(g.total), archivo: g.archivo_nombre, ubicacion: await ubicacion(g.archivo_item_id, anio, t), pasadaAt: g.gestoria_at,
+        total: Number(g.total), archivo: g.archivo_nombre, pasadaAt: g.gestoria_at,
+        ubicacion: documentoDe(g) === "papel" ? "papel" : await ubicacion(g.archivo_item_id, anio, t),
       });
     }
     // Archivos de PENDIENTE SARA que no son de ninguna factura del CRM (no se mueven)
@@ -130,13 +133,14 @@ export async function pasarTrimestre(anio: number, t: number): Promise<{ ok: tru
       recibidas.map((g) => {
         const p = uno(g.proveedor) as { nombre: string; nif: string | null } | null;
         const base = Number(g.base);
-        return { fecha: g.fecha, numero: g.numero, proveedor: p?.nombre ?? "", nif: p?.nif ?? null, concepto: g.concepto, base, ivaPct: Number(g.iva_pct), iva: redondear(base * Number(g.iva_pct) / 100), irpfPct: Number(g.irpf_pct), irpf: redondear(base * Number(g.irpf_pct) / 100), total: Number(g.total), estado: g.estado === "pagada" ? "Pagada" : "Por pagar" };
+        return { fecha: g.fecha, numero: g.numero, proveedor: p?.nombre ?? "", nif: p?.nif ?? null, concepto: g.concepto, base, ivaPct: Number(g.iva_pct), iva: redondear(base * Number(g.iva_pct) / 100), irpfPct: Number(g.irpf_pct), irpf: redondear(base * Number(g.irpf_pct) / 100), total: Number(g.total), estado: g.estado === "pagada" ? "Pagada" : "Por pagar", documento: DOCUMENTO_GESTORIA[documentoDe(g)] };
       }));
     await asegurarCarpeta(carpeta);
     const nombre = nombreExcelTrimestre(anio, t);
     const excel = await subir(`${carpeta}/${nombre}`, xlsx, TIPO_XLSX);
 
     // Borrador para la gestoría (sin destinatario si no hay email en Ajustes)
+    const enPapel = recibidas.filter((g) => documentoDe(g) === "papel").length;
     let borrador: string | null = null;
     if (correoConfigurado()) {
       const b = await crearBorrador({
@@ -147,6 +151,7 @@ export async function pasarTrimestre(anio: number, t: number): Promise<{ ok: tru
           "",
           `Te adjuntamos el resumen de las facturas emitidas y recibidas del ${t}º trimestre de ${anio}.`,
           `Los PDF están en SharePoint: 03. FINANCIERO/01. FACTURAS/${anio}/${t} TRIMESTRE.`,
+          ...(enPapel ? [`${enPapel === 1 ? "Hay 1 factura recibida en papel" : `Hay ${enPapel} facturas recibidas en papel`} (columna «Documento» de la hoja Recibidas): te ${enPapel === 1 ? "la" : "las"} damos en mano.`] : []),
           "",
           "Un saludo,",
           "Carpa Diem",

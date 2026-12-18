@@ -4,7 +4,11 @@
 import ExcelJS from "exceljs";
 
 export type FilaEmitida = { codigo: string; fecha: string; nombre: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; suplidos: number; total: number; estado: string };
-export type FilaRecibida = { fecha: string; numero: string | null; proveedor: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; irpfPct: number; irpf: number; total: number; estado: string };
+export type FilaRecibida = { fecha: string; numero: string | null; proveedor: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; irpfPct: number; irpf: number; total: number; estado: string; documento: string };
+
+// Qué recibe la gestoría de cada factura recibida (columna «Documento»): el PDF de la carpeta del
+// trimestre, la factura en papel que se le entrega en mano, o nada (recibos y cargos sin factura)
+export const DOCUMENTO_GESTORIA = { archivo: "PDF en la carpeta", papel: "En papel (se entrega en mano)", ninguno: "Sin documento" } as const;
 
 const ROJO = "FFD63B35";
 
@@ -59,6 +63,7 @@ export async function excelTrimestre(anio: number, trimestre: number, emitidas: 
     { titulo: "IRPF", clave: "irpf", ancho: 11, euros: true },
     { titulo: "Total", clave: "total", ancho: 12, euros: true },
     { titulo: "Estado", clave: "estado", ancho: 10 },
+    { titulo: "Documento", clave: "documento", ancho: 28 },
   ], recibidas, ["base", "iva", "irpf", "total"]);
   libro.title = `Facturas Carpa Diem ${anio} ${trimestre}T`;
   return new Uint8Array(await libro.xlsx.writeBuffer());

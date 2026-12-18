@@ -12,6 +12,19 @@ export function gastosEvento(gastos: { base: number }[]): number {
   return redondear(gastos.reduce((s, g) => s + g.base, 0));
 }
 
+// Base (sin IVA) de un gasto del que se sabe lo que se pagó: el cargo del banco, o un gasto
+// apuntado sin IVA al que después se le pone el de su factura.
+export function baseDesdeTotal(total: number, ivaPct: number, irpfPct = 0): number {
+  return redondear(total / (1 + ivaPct / 100 - irpfPct / 100));
+}
+
+// Qué hay de cada gasto: el archivo (PDF o foto) guardado en SharePoint, la factura en papel
+// (no se escanea: se entrega en mano a la gestoría) o nada (recibos y cargos sin factura).
+export type Documento = "archivo" | "papel" | "ninguno";
+export function documentoDe(g: { archivo_item_id?: string | null; en_papel?: boolean | null }): Documento {
+  return g.archivo_item_id ? "archivo" : g.en_papel ? "papel" : "ninguno";
+}
+
 // ¿Está ya apuntada? Antes de guardar una factura recibida o un gasto se mira si se parece a otro:
 //   · mismo proveedor y mismo número de factura (en menos de medio año: hay quien vuelve a empezar
 //     la numeración cada enero) → es la misma;

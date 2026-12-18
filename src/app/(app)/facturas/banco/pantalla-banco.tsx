@@ -18,7 +18,7 @@ import type { DatosLeidos } from "@/lib/leer-factura";
 import { patronSugerido, proponer, remesasDe, type EmitidaC, type Propuesta, type RecibidaC, type ReglaC, type RemesaC } from "@/lib/conciliacion";
 import { SELECT_FACTURA_RECIBIDA, aFacturaRecibida, uno } from "@/lib/datos/tipos";
 import { totalFactura } from "@/lib/facturacion";
-import { PROVEEDOR_NUEVO } from "@/lib/gastos";
+import { PROVEEDOR_NUEVO, baseDesdeTotal } from "@/lib/gastos";
 import { formatoEuros, formatoFecha } from "@/lib/formato";
 import { crearClienteNavegador } from "@/lib/supabase/client";
 import { leerTodo } from "@/lib/supabase/leer-todo";
@@ -54,7 +54,7 @@ export function PantallaBanco() {
       sb.from("facturas").select("id, codigo, anio, numero, importe, iva_pct, suplidos, estado, fact_nombre, cliente:clientes(nombre)")
         .is("deleted_at", null).neq("estado", "prevista"),
       sb.from("facturas_recibidas").select(SELECT_FACTURA_RECIBIDA).is("deleted_at", null),
-      sb.from("reglas_banco").select("id, patron, categoria, proveedor_id, ignorar").order("created_at"),
+      sb.from("reglas_banco").select("id, patron, categoria, proveedor_id, ignorar, en_papel").order("created_at"),
     ]);
     const error = m.error ?? e.error ?? r.error ?? g.error;
     if (error) throw new Error(error.message);
@@ -243,7 +243,7 @@ export function PantallaBanco() {
                     )}
                     {regla && (regla.ignorar
                       ? <Propuesto seguro texto="Regla: se ignora" confirmar={() => cambiarEstado(m, "ignorado")} />
-                      : <Propuesto seguro texto={nombreDe(listas.categoriasGasto, regla.categoria)} accion="Apuntar" confirmar={() => setGasto({ m, regla })} />)}
+                      : <Propuesto seguro texto={`${nombreDe(listas.categoriasGasto, regla.categoria)}${regla.en_papel ? " · factura en papel" : ""}`} accion="Apuntar" confirmar={() => setGasto({ m, regla })} />)}
                     <Button size="sm" variant="outline" onClick={() => setEnlazar(m)}>Elegir factura</Button>
                     {m.importe < 0 && <Button size="sm" variant="outline" onClick={() => setGasto({ m, regla })}>Apuntar factura o gasto</Button>}
                     <Button size="sm" variant="ghost" onClick={() => cambiarEstado(m, "ignorado")}>Ignorar</Button>
@@ -345,7 +345,8 @@ function DialogoEnlazar({ m, emitidas, recibidas, remesas, usadas, cerrar, elegi
 
 
 // Un cargo se apunta como factura recibida ya pagada: con su PDF (se leen sus datos y se guarda
-// en PENDIENTE SARA/02. RECIBIDAS) o, si no hay factura (recibos, tarjeta…), como gasto sin más.
+// en PENDIENTE SARA/02. RECIBIDAS), con la factura en papel (no se escanea: se entrega en mano a
+// la gestoría) o, si no hay factura (recibos, tarjeta…), como gasto sin más.
 function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: string; concepto: string; importe: number }; regla?: ReglaC; cerrar: () => void }) {
   const listas = useListas();
   const proveedores = useProveedores();
@@ -361,7 +362,9 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
     concepto: m.concepto,
     categoria: regla?.categoria ?? "",
     evento: "",
-    iva: "0",
+    // Factura en papel: no se adjunta nada, pero lleva su IVA (la regla recuerda si suele venir así)
+    papel: Boolean(regla?.en_papel),
+    iva: regla?.en_papel ? "21" : "0",
     irpf: "0",
     recordar: !regla,
     patron: patronSugerido(m.concepto),
@@ -370,13 +373,17 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
   const [guardando, setGuardando] = useState(false);
   const existente = proveedores.find((p) => p.nombre.trim().toLowerCase() === c.proveedor.trim().toLowerCase());
   const total = Math.abs(m.importe);
-  const base = Math.round(total / (1 + (Number(c.iva) || 0) / 100 - (Number(c.irpf) || 0) / 100) * 100) / 100;
+  const base = baseDesdeTotal(total, Number(c.iva) || 0, Number(c.irpf) || 0);
   const tipo = c.evento ? "variable" : "fijo";
   const categorias = listas.categoriasGasto.filter((x) => x.tipo === tipo || x.codigo === c.categoria);
+  const enPapel = c.papel && !archivo;
+  // Con factura (aunque sea en papel) el cargo lleva IVA: el 21 % salvo que se cambie. Sin factura, 0 %.
+  const cambiarPapel = (papel: boolean) => setC((x) => ({ ...x, papel, iva: papel ? (x.iva === "0" ? "21" : x.iva) : "0" }));
 
   // Al adjuntar el PDF se leen proveedor, nº, fecha e impuestos
   async function adjuntar(nuevo: File | null) {
     setArchivo(nuevo);
+    if (nuevo) set("papel", false);
     if (!nuevo || !/\.pdf$/i.test(nuevo.name)) return;
     setLeyendo(true);
     try {
@@ -409,6 +416,7 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!c.categoria) return toast.error("Elige la categoría");
+    if (enPapel && !c.proveedor.trim()) return toast.error("Escribe el proveedor: quién ha hecho la factura");
     if (archivo && archivo.size > 4 * 1024 * 1024) return toast.error("El archivo pesa más de 4 MB");
     setGuardando(true);
     try {
@@ -433,17 +441,23 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
       const r = await sb.from("facturas_recibidas").insert({
         proveedor_id: proveedorId, numero: c.numero.trim() || null, fecha: c.fecha, concepto: c.concepto.trim() || null, evento_id: c.evento || null,
         categoria: c.categoria, base, iva_pct: Number(c.iva) || 0, irpf_pct: Number(c.irpf) || 0,
-        estado: "pagada", fecha_pago: m.fecha, comentarios: subido ? "Conciliada con el banco" : "Desde el banco (sin factura)",
+        estado: "pagada", fecha_pago: m.fecha, en_papel: enPapel,
+        comentarios: subido ? "Conciliada con el banco" : enPapel ? "Desde el banco (factura en papel)" : "Desde el banco (sin factura)",
         ...(subido ? { archivo_item_id: subido.id, archivo_url: subido.url, archivo_nombre: subido.nombre } : {}),
       }).select("id").single();
       if (r.error) throw new Error(r.error.message);
       const u = await sb.from("movimientos_banco").update({ estado: "conciliado", factura_recibida_id: r.data.id }).eq("id", m.id);
       if (u.error) throw new Error(u.error.message);
       if (c.recordar && c.patron.trim()) {
-        const g = await sb.from("reglas_banco").insert({ patron: c.patron.trim(), categoria: c.categoria, proveedor_id: proveedorId });
+        const g = await sb.from("reglas_banco").insert({ patron: c.patron.trim(), categoria: c.categoria, proveedor_id: proveedorId, en_papel: enPapel });
         if (g.error) throw new Error(g.error.message);
+      } else if (regla && !archivo && Boolean(regla.en_papel) !== enPapel) {
+        // La regla aprende: la próxima vez se propone como esta (con factura en papel o sin factura).
+        // Es un detalle: si no se puede guardar, el gasto ya está apuntado y no se molesta con ello.
+        await sb.from("reglas_banco").update({ en_papel: enPapel }).eq("id", regla.id);
       }
-      toast.success(subido ? `Apuntada ✓ · ${subido.nombre} en PENDIENTE SARA/02. RECIBIDAS` : "Apuntado ✓");
+      toast.success(subido ? `Apuntada ✓ · ${subido.nombre} en PENDIENTE SARA/02. RECIBIDAS`
+        : enPapel ? "Apuntada ✓ · factura en papel: se entrega en mano a la gestoría" : "Apuntado ✓");
       cerrar();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "No se pudo guardar");
@@ -470,9 +484,15 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
                     <Paperclip className="size-4" aria-hidden /> Adjuntar PDF
                   </Button></>}
             {leyendo && <span className="w-full text-xs text-muted-foreground">Leyendo la factura…</span>}
+            {!archivo && (
+              <label className="flex w-full items-start gap-2 border-t border-dashed pt-2.5">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={c.papel} onChange={(e) => cambiarPapel(e.target.checked)} />
+                <span>La tengo en papel <span className="text-muted-foreground">· se la doy en mano a la gestoría, no hace falta escanearla</span></span>
+              </label>
+            )}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Campo id="gb-proveedor" etiqueta="Proveedor (opcional)">
+            <Campo id="gb-proveedor" etiqueta={enPapel ? "Proveedor (quién hace la factura)" : "Proveedor (opcional)"}>
               <Autocompletar id="gb-proveedor" valor={c.proveedor} placeholder="Escribe el nombre…"
                 onTexto={(t) => set("proveedor", t)}
                 onElegir={(s) => { const p = proveedores.find((x) => x.id === s.id); if (p) setC((x) => ({ ...x, proveedor: p.nombre, categoria: x.categoria || p.categoria || "" })); }}
@@ -516,7 +536,9 @@ function DialogoGastoBanco({ m, regla, cerrar }: { m: { id: string; fecha: strin
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Base {formatoEuros(base)} → total {formatoEuros(total)}. Sin factura (tiques, recibos), deja el IVA a 0 %.
+            Base {formatoEuros(base)} → total {formatoEuros(total)}. {enPapel
+              ? "Pon el IVA que lleve la factura (casi siempre el 21 %): en la P&L cuenta la base."
+              : "Sin factura (tiques, recibos), deja el IVA a 0 %."}
           </p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4" checked={c.recordar} onChange={(e) => set("recordar", e.target.checked)} />
