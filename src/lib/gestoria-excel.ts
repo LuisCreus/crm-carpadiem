@@ -3,12 +3,18 @@
 
 import ExcelJS from "exceljs";
 
-export type FilaEmitida = { codigo: string; fecha: string; nombre: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; suplidos: number; total: number; estado: string };
-export type FilaRecibida = { fecha: string; numero: string | null; proveedor: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; irpfPct: number; irpf: number; total: number; estado: string; documento: string };
+// «documento»: lo que recibe la gestoría de esa factura (ver documentoGestoria) · «pasada»: el día (aaaa-mm-dd)
+// en que se pasó a la gestoría, para que distinga lo nuevo cuando se le manda algo más del mismo trimestre
+export type FilaEmitida = { codigo: string; fecha: string; nombre: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; suplidos: number; total: number; estado: string; documento: string; pasada: string | null };
+export type FilaRecibida = { fecha: string; numero: string | null; proveedor: string; nif: string | null; concepto: string | null; base: number; ivaPct: number; iva: number; irpfPct: number; irpf: number; total: number; estado: string; documento: string; pasada: string | null };
 
-// Qué recibe la gestoría de cada factura recibida (columna «Documento»): el PDF de la carpeta del
-// trimestre, la factura en papel que se le entrega en mano, o nada (recibos y cargos sin factura)
-export const DOCUMENTO_GESTORIA = { archivo: "PDF en la carpeta", papel: "En papel (se entrega en mano)", ninguno: "Sin documento" } as const;
+// Qué recibe la gestoría de cada factura (columna «Documento»): el archivo que va en el ZIP del correo (con
+// su nombre, para encontrarlo), la factura en papel que se le entrega en mano, o nada (recibos y cargos sin factura)
+export const DOCUMENTO_GESTORIA = { papel: "En papel (se entrega en mano)", ninguno: "Sin documento" } as const;
+export function documentoGestoria(documento: "archivo" | "papel" | "ninguno", archivo: string | null): string {
+  if (documento === "papel") return DOCUMENTO_GESTORIA.papel;
+  return documento === "archivo" && archivo ? archivo : DOCUMENTO_GESTORIA.ninguno;
+}
 
 const ROJO = "FFD63B35";
 
@@ -22,7 +28,7 @@ function hoja(libro: ExcelJS.Workbook, nombre: string, columnas: { titulo: strin
   ws.columns = columnas.map((c) => ({ header: c.titulo, key: c.clave, width: c.ancho }));
   ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: ROJO } };
-  for (const f of filas) ws.addRow(Object.fromEntries(columnas.map((c) => [c.clave, c.fecha ? fecha(String(f[c.clave])) : f[c.clave] ?? null])));
+  for (const f of filas) ws.addRow(Object.fromEntries(columnas.map((c) => [c.clave, c.fecha ? (f[c.clave] ? fecha(String(f[c.clave])) : null) : f[c.clave] ?? null])));
   if (filas.length) {
     const total = ws.addRow(Object.fromEntries([[columnas[0].clave, "TOTAL"], ...totales.map((k) => [k, filas.reduce((s, f) => s + Number(f[k] ?? 0), 0)])]));
     total.font = { bold: true };
@@ -49,6 +55,8 @@ export async function excelTrimestre(anio: number, trimestre: number, emitidas: 
     { titulo: "Suplidos", clave: "suplidos", ancho: 11, euros: true },
     { titulo: "Total", clave: "total", ancho: 12, euros: true },
     { titulo: "Estado", clave: "estado", ancho: 10 },
+    { titulo: "Documento", clave: "documento", ancho: 46 },
+    { titulo: "Pasada a gestoría", clave: "pasada", ancho: 17, fecha: true },
   ], emitidas, ["base", "iva", "suplidos", "total"]);
   hoja(libro, "Recibidas", [
     { titulo: "Fecha", clave: "fecha", ancho: 12, fecha: true },
@@ -63,7 +71,8 @@ export async function excelTrimestre(anio: number, trimestre: number, emitidas: 
     { titulo: "IRPF", clave: "irpf", ancho: 11, euros: true },
     { titulo: "Total", clave: "total", ancho: 12, euros: true },
     { titulo: "Estado", clave: "estado", ancho: 10 },
-    { titulo: "Documento", clave: "documento", ancho: 28 },
+    { titulo: "Documento", clave: "documento", ancho: 46 },
+    { titulo: "Pasada a gestoría", clave: "pasada", ancho: 17, fecha: true },
   ], recibidas, ["base", "iva", "irpf", "total"]);
   libro.title = `Facturas Carpa Diem ${anio} ${trimestre}T`;
   return new Uint8Array(await libro.xlsx.writeBuffer());

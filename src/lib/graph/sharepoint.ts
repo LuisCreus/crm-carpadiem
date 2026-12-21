@@ -259,13 +259,13 @@ export const TIPO_PDF = "application/pdf";
 // Enlace para abrir en Word de escritorio
 export const enlaceWordEscritorio = (webUrl: string) => `ms-word:ofe|u|${webUrl}`;
 
-// Archivos de una carpeta (nombre e id), o vacío si la carpeta no existe
-export async function listarCarpeta(ruta: string): Promise<{ id: string; name: string }[]> {
+// Lo que hay en una carpeta (nombre e id; «folder» si es otra carpeta), o vacío si la carpeta no existe
+export async function listarCarpeta(ruta: string): Promise<{ id: string; name: string; folder?: unknown }[]> {
   const carpeta = await elementoPorRuta(ruta);
   if (!carpeta) return [];
   const drive = await obtenerDrive();
-  const r = await graph(`/drives/${drive}/items/${carpeta.id}/children?$select=id,name&$top=999`);
-  return ((await r.json()).value ?? []) as { id: string; name: string }[];
+  const r = await graph(`/drives/${drive}/items/${carpeta.id}/children?$select=id,name,folder&$top=999`);
+  return ((await r.json()).value ?? []) as { id: string; name: string; folder?: unknown }[];
 }
 
 // Borra un archivo (va a la papelera de reciclaje de SharePoint)

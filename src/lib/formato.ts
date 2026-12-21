@@ -65,3 +65,8 @@ export function leerEuros(texto: string): number | null {
 export function hoyMadrid(ahora = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(ahora);
 }
+
+// La hora (0-23) que es en Madrid: para saludar con «Buenos días» o «Buenas tardes»
+export function horaMadrid(ahora = new Date()): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", hourCycle: "h23" }).format(ahora));
+}
