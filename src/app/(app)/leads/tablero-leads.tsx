@@ -4,7 +4,8 @@ import { useMemo, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { FilePlus2, Mail, Phone, Search, Trash2 } from "lucide-react";
+import { FilePlus2, Mail, Phone, Search, Trash2, X } from "lucide-react";
+import { Autocompletar } from "@/components/autocompletar";
 import { Cabecera } from "@/components/cabecera";
 import { Campo, claseSelect } from "@/components/campo";
 import { EstadoVacio } from "@/components/estado-vacio";
@@ -13,8 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAgenda } from "@/hooks/use-agenda";
 import { useTablaEnVivo } from "@/hooks/use-tabla-en-vivo";
 import { nombreDe, useListas } from "@/hooks/use-listas";
+import { sinTildes, sugerenciasDeClientes } from "@/lib/agenda";
 import { crearClienteNavegador } from "@/lib/supabase/client";
 import { moverAPapelera } from "@/lib/datos/papelera";
 import { uno } from "@/lib/datos/tipos";
@@ -39,6 +42,8 @@ type Lead = {
   comercial_id: string | null;
   fecha_primer_contacto: string;
   cliente_nombre: string;
+  // Cliente de la agenda al que pertenece (si ya estaba guardado o ya se le hizo un presupuesto)
+  cliente_id: string | null;
   contacto_nombre: string | null;
   telefono: string | null;
   email: string | null;
@@ -56,7 +61,8 @@ type Lead = {
   comercial: { nombre: string } | null;
 };
 
-type Borrador = Omit<Lead, "id" | "orden_kanban" | "comercial"> & { id?: string };
+// «cliente_tocado»: en este formulario se ha elegido o quitado el cliente de la agenda (no se guarda; ver «guardar»)
+type Borrador = Omit<Lead, "id" | "orden_kanban" | "comercial"> & { id?: string; cliente_tocado?: boolean };
 
 const hoy = () => hoyMadrid();
 // Fecha y hora para el campo "datetime-local" (hora de este ordenador/móvil) y para mostrarla
@@ -85,7 +91,7 @@ export function TableroLeads({ nombreUsuario }: { nombreUsuario: string }) {
   // /leads?nuevo=1 abre directamente el alta rápida (botón "+ Lead rápido" del Inicio)
   const abrirNuevo = useSearchParams().get("nuevo") === "1";
   const [editando, setEditando] = useState<Borrador | null>(() => (abrirNuevo ? {
-    comercial_id: null, fecha_primer_contacto: hoy(), cliente_nombre: "", contacto_nombre: "", telefono: "", email: "",
+    comercial_id: null, fecha_primer_contacto: hoy(), cliente_nombre: "", cliente_id: null, contacto_nombre: "", telefono: "", email: "",
     tipo_cliente: "particular", canal: "email", fecha_evento_aprox: "", lugar_aprox: "", que_pide: "",
     proxima_accion_fecha: null, proxima_accion_texto: "", reunion_at: null, comentarios: "", estado: "por_contactar",
   } : null));
@@ -94,7 +100,7 @@ export function TableroLeads({ nombreUsuario }: { nombreUsuario: string }) {
   const comercialPropio = listas.comerciales.find((c) => c.nombre.toLowerCase() === nombreUsuario.split(" ")[0].toLowerCase());
 
   const nuevo = (): Borrador => ({
-    comercial_id: comercialPropio?.id ?? null, fecha_primer_contacto: hoy(), cliente_nombre: "", contacto_nombre: "",
+    comercial_id: comercialPropio?.id ?? null, fecha_primer_contacto: hoy(), cliente_nombre: "", cliente_id: null, contacto_nombre: "",
     telefono: "", email: "", tipo_cliente: "particular", canal: "email", fecha_evento_aprox: "", lugar_aprox: "",
     que_pide: "", proxima_accion_fecha: null, proxima_accion_texto: "", reunion_at: null, comentarios: "", estado: "por_contactar",
   });
@@ -107,6 +113,31 @@ export function TableroLeads({ nombreUsuario }: { nombreUsuario: string }) {
       (!t || [l.cliente_nombre, l.contacto_nombre, l.lugar_aprox, l.que_pide, l.telefono, l.email].join(" ").toLowerCase().includes(t)));
   }, [datos, texto, filtroComercial, filtroEstado]);
 
+  // La agenda: al escribir el cliente salen los que ya están guardados
+  const { agenda } = useAgenda();
+  const sugClientes = useMemo(
+    () => sugerenciasDeClientes(agenda.clientes, (c) => nombreDe(listas.tiposCliente, c)),
+    [agenda.clientes, listas.tiposCliente],
+  );
+  const clienteGuardado = editando?.cliente_id ? agenda.clientes.find((c) => c.id === editando.cliente_id) ?? null : null;
+
+  // Un cliente de la agenda: el lead queda enlazado a su ficha y se rellenan sus datos (sin pisar lo ya escrito)
+  function elegirCliente(id: string) {
+    const c = agenda.clientes.find((x) => x.id === id);
+    if (!c || !editando) return;
+    const k = c.contactos.find((x) => x.telefono || x.email) ?? c.contactos[0];
+    setEditando({
+      ...editando,
+      cliente_id: c.id,
+      cliente_tocado: true,
+      cliente_nombre: c.nombre,
+      tipo_cliente: c.tipo_cliente ?? editando.tipo_cliente,
+      contacto_nombre: editando.contacto_nombre || (k && sinTildes(k.nombre) !== sinTildes(c.nombre) ? k.nombre : ""),
+      telefono: editando.telefono || k?.telefono || "",
+      email: editando.email || k?.email || "",
+    });
+  }
+
   const sb = crearClienteNavegador();
 
   async function guardar(e: FormEvent) {
@@ -117,6 +148,8 @@ export function TableroLeads({ nombreUsuario }: { nombreUsuario: string }) {
     const campos = Object.keys(nuevo()) as (keyof Borrador)[];
     const fila = Object.fromEntries(campos.map((k) => [k, editando[k] === "" ? null : editando[k]]));
     fila.cliente_nombre = editando.cliente_nombre.trim();
+    // El enlace con el cliente solo se toca si se ha cambiado aquí: así no se pisa el que pone «Crear presupuesto» desde otra pantalla
+    if (id && !editando.cliente_tocado) delete fila.cliente_id;
     const { error } = id ? await sb.from("leads").update(fila).eq("id", id) : await sb.from("leads").insert(fila);
     if (error) return toast.error(error.message);
     toast.success(id ? "Guardado ✓" : "Lead apuntado ✓");
@@ -275,8 +308,22 @@ export function TableroLeads({ nombreUsuario }: { nombreUsuario: string }) {
           {editando && (
             <form id="form-lead" onSubmit={unaVez(guardar)} className="grid gap-4 sm:grid-cols-2">
               <Campo id="l-cliente" etiqueta="Cliente" className="sm:col-span-2">
-                <Input id="l-cliente" required autoFocus={!editando.id} value={editando.cliente_nombre}
-                  onChange={(e) => setEditando({ ...editando, cliente_nombre: e.target.value })} />
+                {clienteGuardado ? (
+                  <div className="flex min-h-8 items-center gap-2 rounded-lg border bg-muted px-2.5 py-1 text-sm">
+                    <span className="min-w-0 flex-1">{clienteGuardado.nombre} <span className="text-muted-foreground">· cliente guardado</span></span>
+                    <Link href={`/clientes/${clienteGuardado.id}`} className="text-[13px] whitespace-nowrap">Ver su ficha</Link>
+                    <button type="button" aria-label="Cambiar cliente" onClick={() => setEditando({ ...editando, cliente_id: null, cliente_tocado: true })}>
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  </div>
+                ) : editando.cliente_id ? (
+                  // Enlazado a un cliente que todavía no ha cargado: se puede corregir el nombre sin perder el enlace
+                  <Input id="l-cliente" required value={editando.cliente_nombre} onChange={(e) => setEditando({ ...editando, cliente_nombre: e.target.value })} />
+                ) : (
+                  <Autocompletar id="l-cliente" required autoFocus={!editando.id} minimo={2} preseleccionar={false} valor={editando.cliente_nombre} sugerencias={sugClientes}
+                    onTexto={(t) => setEditando({ ...editando, cliente_nombre: t })}
+                    onElegir={(s) => elegirCliente(s.id)} />
+                )}
               </Campo>
               <Campo id="l-tel" etiqueta="Teléfono">
                 <Input id="l-tel" type="tel" value={editando.telefono ?? ""} onChange={(e) => setEditando({ ...editando, telefono: e.target.value })} />

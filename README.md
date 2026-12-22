@@ -36,6 +36,7 @@ CRM web de CARPADIEM IBÉRICA S.L. para gestionar leads, presupuestos (con la pl
 | Facturas en papel | Las facturas que nos dan impresas (gasolineras, tiendas…) y que se entregan en mano a la gestoría no se escanean: al apuntar el cargo del banco («Apuntar factura o gasto») o en Facturas → Recibidas se marca «La tengo en papel». El gasto queda como una factura más, con su IVA (en la P&L cuenta la base) y sin archivo: en las listas sale como «factura en papel», en Gestoría como «En papel · se entrega en mano» (al pasar el trimestre se listan las que hay que llevar) y en el Excel del trimestre va en la columna «Documento». La regla del banco recuerda que ese cargo viene con factura en papel, y el texto que se propone para recordar un pago con tarjeta es el nombre de la tienda. Un gasto apuntado sin IVA que resulta tener factura se corrige en «Editar» (marcar «en papel» → «Poner el 21 % sin cambiar el total») | Hecha |
 | Rentabilidad bruta media | En Finanzas → Rentabilidad, arriba, junto a ingresos, gastos y margen bruto: la media del % de margen de los eventos ya celebrados del año (cada evento cuenta igual, sea grande o pequeño) y, si hay eventos celebrados en otros años, la de todos. No entran los eventos por hacer (aún sin gastos), los cancelados ni los proyectos de larga duración | Hecha |
 | Correo de la gestoría | La gestoría no entra en nuestro SharePoint, así que el correo del trimestre lleva adjuntas todas las facturas: «Pasar a la gestoría» (Facturas → Gestoría) crea un borrador en Outlook con un ZIP con los PDF (carpetas 01. EMITIDAS y 02. RECIBIDAS) y el Excel resumen, que en «Documento» dice el nombre de cada PDF y en «Pasada a gestoría» el día. Antes de crearlo se ve lo que va y se pueden cambiar el asunto y el texto («Buenos días, …: Te envío adjuntas las facturas del 4º trimestre de 2026…», como en el CRM de Gilca Sound; el nombre de la persona de la gestoría se pone en Ajustes). Si ya se había pasado parte del trimestre, se elige entre mandarlo todo o solo lo que la gestoría todavía no tiene; con todo pasado, «Volver a preparar el correo» lo crea otra vez. Además mueve los PDF de PENDIENTE SARA a su trimestre (también el que se le pone a una factura después de pasarla), marca las facturas y guarda el Excel. Si el ZIP pasa de 25 MB o Outlook no lo acepta, queda guardado en la carpeta del trimestre para adjuntarlo a mano. Los archivos de PENDIENTE SARA que no son de ninguna factura del CRM ni se mandan ni se mueven: la pantalla los lista. El CRM nunca envía: el correo se revisa y se envía desde Outlook | Hecha |
+| Agenda de clientes y contactos | Contactos → «Clientes»: todos los clientes con sus contactos (nombre, rol, teléfono y email), con buscador (por nombre, teléfono, email o nº de presupuesto) y una ficha por cliente con sus presupuestos, eventos y leads, desde la que se llama o se escribe, se añaden o corrigen contactos y se crea un presupuesto. Al crear un presupuesto o un lead, el cliente se elige de la agenda al escribir (no se da de alta dos veces: si el nombre coincide con uno guardado hay que decir si es el mismo) y sus contactos ya salen puestos; en los contactos se sugieren las personas ya guardadas (de otros clientes, intermediarios o leads) y se rellenan su rol, teléfono y email. Un contacto que el cliente ya tiene no se repite: solo se le completa lo que faltaba. Si el cliente tiene presupuestos sin respuesta, se pregunta si el nuevo es otra opción del mismo evento (misma carpeta; al aceptar una, las demás se descartan solas). Cada opción puede llevar nombre («Plan A», «Plan B»…): sale junto al número y en el nombre del Word y del PDF (`PRESUPUESTO CD 102 LUCÍA HERRERO PLAN B V01`), no en la carpeta. El administrador puede unir dos fichas del mismo cliente («Unir ficha repetida»). El buscador general (Ctrl+K) también encuentra clientes y la copia semanal lleva una hoja «Contactos» | Hecha |
 
 ## Piezas
 
@@ -91,6 +92,7 @@ src/
       planificacion/     12 meses, calendario mensual y semanal (montajes en colores)
       facturas/          Por emitir, emitidas sin cobrar y pagadas
       inventario/        Material y avisos de solapes
+      clientes/          La agenda: clientes con sus contactos, buscador y ficha de cada cliente
       intermediarios/    Wedding planners, fincas… con historial
       ajustes/           Solo admin: usuarios, dominios permitidos y numeración por año
       papelera/          Solo admin: restaurar o borrar definitivamente
@@ -101,6 +103,7 @@ src/
     auth.ts              Usuario actual y comprobación de administrador
     formato.ts           Importes "13.246 €" y fechas "dd/mm/aaaa"
     negocio.ts           Estados, nombres de carpetas y archivos, seguro de lluvia
+    agenda.ts            Agenda: qué clientes y personas se sugieren, cuándo dos contactos son la misma persona
     operativa.ts         Control de material, solapes de inventario, avisos y números
     planificacion.ts     Reparto de eventos por meses y calendario
     word/controles.ts    Controles de contenido del Word (rellenar, leer el total)
@@ -135,7 +138,7 @@ supabase/
 
 ## Copias de seguridad
 
-- **Cada lunes a las 6:00 UTC** (7:00 en invierno y 8:00 en verano, hora de Madrid) Vercel llama a `/api/copias/semanal` (ver `vercel.json`). Se genera `CRM CARPA DIEM AAAA-MM-DD.xlsx` con las hojas Presupuestos, Eventos, Leads, Cobros y Material, y se guarda en `SP_COPIAS`. Se conservan las 12 últimas; las anteriores van a la papelera de reciclaje de SharePoint.
+- **Cada lunes a las 6:00 UTC** (7:00 en invierno y 8:00 en verano, hora de Madrid) Vercel llama a `/api/copias/semanal` (ver `vercel.json`). Se genera `CRM CARPA DIEM AAAA-MM-DD.xlsx` con las hojas Presupuestos, Eventos, Leads, Contactos (la agenda), Cobros, Facturas, Gastos, Material, P&L, Equipos y Banco, y se guarda en `SP_COPIAS`. Se conservan las 12 últimas; las anteriores van a la papelera de reciclaje de SharePoint.
 - **Ajustes → Copias de seguridad** (solo administrador): "Exportar ahora" y "Descargar Excel".
 - **Base de datos:** el plan gratuito de Supabase **no hace copias automáticas**. El plan Pro (unos 25 $/mes) guarda una copia diaria de los últimos **7 días**; con el complemento PITR se puede volver a cualquier momento (con coste extra). Lo decidiremos en la Fase 9.
 

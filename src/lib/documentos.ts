@@ -14,7 +14,7 @@ import {
 import { leerImporte, rellenarControles } from "@/lib/word/controles";
 import { cargarDatosHoja, generarPdfHoja, nombreArchivoHoja } from "@/lib/hoja-montaje";
 import { codigoPresupuesto } from "@/lib/formato";
-import { nombreArchivoPresupuesto, rutaCarpetaCliente, rutaPdfVersion, textoFechaEvento, type PrecisionFecha } from "@/lib/negocio";
+import { clienteConOpcion, nombreArchivoPresupuesto, rutaCarpetaCliente, rutaPdfVersion, textoFechaEvento, type PrecisionFecha } from "@/lib/negocio";
 
 export type Resultado<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -32,10 +32,13 @@ type PresupuestoDoc = {
   sp_carpeta_id: string | null;
   sp_carpeta_ruta: string | null;
   oportunidad_id: string | null;
+  opcion_nombre: string | null;
   cliente: { nombre: string } | { nombre: string }[] | null;
 };
 
 const nombreCliente = (p: PresupuestoDoc) => (Array.isArray(p.cliente) ? p.cliente[0]?.nombre : p.cliente?.nombre) ?? "";
+// En el nombre del Word y del PDF, el cliente lleva detrás el nombre de la opción («… LUCÍA HERRERO PLAN B V01»)
+const nombreEnDocumento = (p: PresupuestoDoc) => clienteConOpcion(nombreCliente(p), p.opcion_nombre);
 
 async function contexto(presupuestoId: string) {
   await obtenerUsuario();
@@ -43,7 +46,7 @@ async function contexto(presupuestoId: string) {
   const sb = await crearClienteServidor();
   const { data, error } = await sb
     .from("presupuestos")
-    .select("id, numero, anio, plantilla, fecha_precision, fecha_evento, fecha_fin, ubicacion, provincia, reserva_pct, sp_carpeta_id, sp_carpeta_ruta, oportunidad_id, cliente:clientes(nombre)")
+    .select("id, numero, anio, plantilla, fecha_precision, fecha_evento, fecha_fin, ubicacion, provincia, reserva_pct, sp_carpeta_id, sp_carpeta_ruta, oportunidad_id, opcion_nombre, cliente:clientes(nombre)")
     .eq("id", presupuestoId)
     .single();
   if (error || !data) throw new Error("Presupuesto no encontrado");
@@ -94,7 +97,7 @@ async function asegurarCarpetaPresupuesto(sb: Awaited<ReturnType<typeof crearCli
 }
 
 async function subirWord(sb: Awaited<ReturnType<typeof crearClienteServidor>>, p: PresupuestoDoc, ruta: string, version: number, docx: Uint8Array) {
-  const nombre = nombreArchivoPresupuesto(p.numero, nombreCliente(p), version, "docx", p.anio);
+  const nombre = nombreArchivoPresupuesto(p.numero, nombreEnDocumento(p), version, "docx", p.anio);
   const rutaArchivo = `${ruta}/${nombre}`;
   if (await elementoPorRuta(rutaArchivo)) {
     throw new Error(`Ya existe "${nombre}" en la carpeta. No lo sustituyo para no perder cambios.`);
@@ -168,7 +171,7 @@ export async function crearVersionDocumento(presupuestoId: string): Promise<Resu
       // El nombre de la versión es el de su PDF
       const nombre = ruta
         ? rutaPdfVersion(ruta, version, true).split("/").pop()!
-        : nombreArchivoPresupuesto(p.numero, nombreCliente(p), version, "pdf", p.anio);
+        : nombreArchivoPresupuesto(p.numero, nombreEnDocumento(p), version, "pdf", p.anio);
       const { error: e2 } = await sb.from("presupuesto_versiones")
         .update({ docx_item_id: word.id, docx_url: word.webUrl, docx_ruta: ruta, nombre_archivo: nombre })
         .eq("presupuesto_id", p.id).eq("version", version);
@@ -188,7 +191,7 @@ export async function crearVersionDocumento(presupuestoId: string): Promise<Resu
     const { data: max } = await sb.from("presupuesto_versiones").select("version")
       .eq("presupuesto_id", p.id).order("version", { ascending: false }).limit(1).single();
     const siguiente = (max?.version ?? 0) + 1;
-    const nombre = nombreArchivoPresupuesto(p.numero, nombreCliente(p), siguiente, "docx", p.anio);
+    const nombre = nombreArchivoPresupuesto(p.numero, nombreEnDocumento(p), siguiente, "docx", p.anio);
     if (await elementoPorRuta(`${ruta}/${nombre}`)) throw new Error(`Ya existe "${nombre}" en la carpeta. No lo sustituyo para no perder cambios.`);
 
     const { data: nueva, error } = await sb.rpc("nueva_version", { p_id: p.id });
@@ -221,7 +224,7 @@ export async function generarPdf(presupuestoId: string, forzar = false): Promise
 
     const rutaPdf = v.docx_ruta
       ? rutaPdfVersion(v.docx_ruta as string, v.version, compartido)
-      : `${rutaReal(rutaCarpetaCliente(p.fecha_precision, p.fecha_evento, nombreCliente(p)))}/${nombreArchivoPresupuesto(p.numero, nombreCliente(p), v.version, "pdf", p.anio)}`;
+      : `${rutaReal(rutaCarpetaCliente(p.fecha_precision, p.fecha_evento, nombreCliente(p)))}/${nombreArchivoPresupuesto(p.numero, nombreEnDocumento(p), v.version, "pdf", p.anio)}`;
     const [pdf, docx, yaHay] = await Promise.all([descargarComoPdf(item.id), descargar(item.id), elementoPorRuta(rutaPdf)]);
     // El PDF de otra versión (quizá ya enviado al cliente) no se pisa nunca
     if (yaHay && (todas ?? []).some((x) => x.version !== v.version && x.pdf_item_id === yaHay.id)) {

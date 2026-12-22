@@ -32,6 +32,7 @@ import { cantidadesDePresupuesto } from "@/components/campos-material";
 import { useDisponibilidad } from "@/hooks/use-disponibilidad";
 import { textoCantidades } from "@/lib/material";
 import { useSoloLectura } from "@/components/usuario";
+import { telefonoWhatsapp } from "@/lib/agenda";
 
 type Datos = {
   p: Presupuesto;
@@ -63,11 +64,6 @@ function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode })
     </div>
   );
 }
-
-const telefonoWhatsapp = (tel: string) => {
-  const limpio = tel.replace(/[^\d+]/g, "").replace(/^\+/, "");
-  return limpio.length === 9 ? `34${limpio}` : limpio;
-};
 
 // Envío: se marca aquí con el día en que se envió. Si pasan los días de seguimiento (Ajustes) y
 // el presupuesto sigue sin respuesta, sale un recordatorio en Inicio para escribir al cliente.
@@ -260,6 +256,7 @@ export function FichaPresupuesto({ id }: { id: string }) {
         <div className="min-w-0 flex-[1_1_360px] pr-12 md:pr-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-heading text-[32px] leading-tight md:text-[40px]">{p.codigo} · {cliente}</h1>
+            {p.opcion_nombre && <Etiqueta className="border bg-background px-2.5 py-1 text-[13px] text-foreground">{p.opcion_nombre}</Etiqueta>}
             <label className="relative">
               <span className="sr-only">Estado</span>
               <EtiquetaEstado estado={p.estado} className="pointer-events-none px-2.5 py-1 text-[13px] font-semibold" />
@@ -316,6 +313,7 @@ export function FichaPresupuesto({ id }: { id: string }) {
               </Dato>
               <Dato etiqueta="% de reserva">{reservaPct !== null && formatoPorcentaje(reservaPct)}</Dato>
               <Dato etiqueta="Plantilla">{p.plantilla === "neutra" ? "Neutra" : "Carpa Diem"}</Dato>
+              {p.opcion_nombre && <Dato etiqueta="Nombre de la opción">{p.opcion_nombre}</Dato>}
             </div>
             <div className="mt-4 border-t pt-4">
               <Dato etiqueta="Material">
@@ -330,8 +328,11 @@ export function FichaPresupuesto({ id }: { id: string }) {
             </div>
           </Tarjeta>
 
-          <Tarjeta titulo="Contactos" accion={<Button variant="outline" size="sm" onClick={() => setDialogo("contacto")}><Plus className="size-4" aria-hidden /> Añadir</Button>}>
-            {contactos.length === 0 && <p className="text-sm text-muted-foreground">Sin contactos.</p>}
+          <Tarjeta titulo="Contactos" accion={<>
+            <Link href={`/clientes/${p.cliente_id}`} className="text-sm">Ficha del cliente</Link>
+            <Button variant="outline" size="sm" onClick={() => setDialogo("contacto")}><Plus className="size-4" aria-hidden /> Añadir</Button>
+          </>}>
+            {contactos.length === 0 && <p className="text-sm text-muted-foreground">Sin contactos. Añade la persona con la que habláis: queda guardada en la ficha del cliente para sus próximos presupuestos.</p>}
             <ul>
               {contactos.map((c) => (
                 <li key={c.id} className="flex flex-wrap items-center gap-3 border-t py-2.5 first:border-0">
@@ -413,7 +414,9 @@ export function FichaPresupuesto({ id }: { id: string }) {
                   {o.id === p.id
                     ? <span className="font-semibold">{o.codigo}</span>
                     : <Link href={`/presupuestos/${o.id}`} className="font-semibold">{o.codigo}</Link>}
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{o.material}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {o.opcion_nombre && <span className="font-medium text-foreground">{o.opcion_nombre} · </span>}{o.material}
+                  </span>
                   <span>{formatoEuros(o.importe !== null ? Number(o.importe) : null)}</span>
                   <EtiquetaEstado estado={o.estado} />
                 </li>

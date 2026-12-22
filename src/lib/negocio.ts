@@ -125,6 +125,13 @@ export function nombreArchivoPresupuesto(numero: number, cliente: string, versio
   return `PRESUPUESTO ${codigoArchivo(numero, anio)} ${mayusculas(cliente)} V${dos(version)}.${extension}`;
 }
 
+// Cuando al cliente se le dan varias opciones, cada una puede llevar nombre («Plan A», «Plan B»…):
+// va detrás del cliente en el nombre del Word y del PDF (la carpeta es la del cliente, sin la opción)
+//   PRESUPUESTO CD 102 LUCÍA HERRERO PLAN B V01.docx
+export function clienteConOpcion(cliente: string, opcion: string | null | undefined): string {
+  return [cliente, opcion ?? ""].map((t) => t.trim()).filter(Boolean).join(" ");
+}
+
 // Ruta del PDF de una versión. Las versiones nuevas usan el mismo Word que la anterior (no se
 // copia): el PDF lleva entonces el número de SU versión, para no pisar el de la anterior.
 //   Word propio:     ".../PRESUPUESTO CD 078 MONTSE V01.docx"  → ".../PRESUPUESTO CD 078 MONTSE V01.pdf"

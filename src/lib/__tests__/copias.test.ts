@@ -3,11 +3,15 @@ import ExcelJS from "exceljs";
 import { copiasQueSobran, generarExcelCopia, nombreCopia } from "../copias";
 
 describe("copia de seguridad", () => {
-  it("genera las 10 hojas con sus datos y formatos", async () => {
+  it("genera las 11 hojas con sus datos y formatos", async () => {
     const xlsx = await generarExcelCopia({
-      presupuestos: [{ codigo: "CD 078", anio: 2026, cliente: "Carlota Durán", estado: "Pendiente", fecha_evento: "2027-05-08", importe: 13246 }],
+      presupuestos: [{ codigo: "CD 078", anio: 2026, cliente: "Carlota Durán", opcion_nombre: "Plan A", estado: "Pendiente", fecha_evento: "2027-05-08", importe: 13246 }],
       eventos: [{ codigo: "CD 063", cliente: "Elena Guinea", fecha_inicio: "2026-09-05", importe: 13070, cobrado: 13070, es_larga_duracion: false }],
       leads: [{ cliente_nombre: "Familia Ortega", estado: "Interesado" }],
+      contactos: [
+        { cliente: "Lucía Herrero", tipo_cliente: "Particular", nombre: "Lucía", rol: "Novio/a", telefono: "600 11 22 33", email: "lucia@ejemplo.com", presupuestos: 2 },
+        { cliente: "Finca El Olivar", tipo_cliente: "Finca", presupuestos: 0 },
+      ],
       cobros: [{ codigo: "CD 063", fecha: "2026-09-03", importe: 11870 }],
       facturas: [{ estado: "Pagada", codigo: "CD 2026/20", fecha_emision: "2026-09-03", importe: 11870, total: 14362.7 }],
       gastos: [{ estado: "Por pagar", fecha: "2026-11-02", proveedor: "David Mendoza", base: 1000, total: 1060 }],
@@ -19,15 +23,20 @@ describe("copia de seguridad", () => {
 
     const libro = new ExcelJS.Workbook();
     await libro.xlsx.load(xlsx.buffer as ArrayBuffer);
-    expect(libro.worksheets.map((w) => w.name)).toEqual(["Presupuestos", "Eventos", "Leads", "Cobros", "Facturas", "Gastos", "Material", "P&L", "Equipos", "Banco"]);
+    expect(libro.worksheets.map((w) => w.name)).toEqual(["Presupuestos", "Eventos", "Leads", "Contactos", "Cobros", "Facturas", "Gastos", "Material", "P&L", "Equipos", "Banco"]);
     const pyg = libro.getWorksheet("P&L")!;
     expect([pyg.getRow(2).getCell(2).value, pyg.getRow(2).getCell(11).value, pyg.getRow(2).getCell(15).value]).toEqual(["Ingresos", 18924, 53484]);
     expect(pyg.getRow(2).font?.bold).toBe(true);
     const p = libro.getWorksheet("Presupuestos")!;
     expect(p.getRow(1).getCell(1).value).toBe("Nº");
     expect(p.getRow(2).getCell(1).value).toBe("CD 078");
-    expect(p.getRow(2).getCell(6).value).toEqual(new Date(Date.UTC(2027, 4, 8)));
-    expect(p.getRow(2).getCell(12).value).toBe(13246);
+    expect(p.getRow(2).getCell(4).value).toBe("Plan A");
+    expect(p.getRow(2).getCell(7).value).toEqual(new Date(Date.UTC(2027, 4, 8)));
+    expect(p.getRow(2).getCell(13).value).toBe(13246);
+    // La agenda: una fila por contacto; el cliente sin contactos también sale
+    const c = libro.getWorksheet("Contactos")!;
+    expect([1, 3, 5, 7].map((i) => c.getRow(2).getCell(i).value)).toEqual(["Lucía Herrero", "Lucía", "600 11 22 33", 2]);
+    expect([c.getRow(3).getCell(1).value, c.getRow(3).getCell(3).value, c.getRow(3).getCell(7).value]).toEqual(["Finca El Olivar", null, 0]);
     expect(libro.getWorksheet("Eventos")!.getRow(2).getCell(15).value).toBe("No");
   });
 

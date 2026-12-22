@@ -42,6 +42,7 @@ type Tarjeta = ItemFecha & {
 type PresuPendiente = {
   id: string; codigo: string; fecha_precision: PrecisionFecha; fecha_evento: string | null; fecha_fin: string | null;
   material: string | null; ubicacion: string | null; provincia: string | null; importe: number | null; tipo_evento: string | null;
+  opcion_nombre: string | null;
   cliente: { nombre: string } | null;
 };
 
@@ -72,7 +73,7 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
   const disponible = useDisponibilidad();
   const pendientes = useTablaEnVivo<PresuPendiente>(["presupuestos", "clientes"], async (sb) => {
     const { data } = await sb.from("presupuestos")
-      .select("id, codigo, fecha_precision, fecha_evento, fecha_fin, material, ubicacion, provincia, importe, tipo_evento, cliente:clientes(nombre)")
+      .select("id, codigo, fecha_precision, fecha_evento, fecha_fin, material, ubicacion, provincia, importe, tipo_evento, opcion_nombre, cliente:clientes(nombre)")
       .eq("estado", "pendiente").is("deleted_at", null);
     return (data ?? []).map((p) => ({ ...p, cliente: uno(p.cliente) })) as PresuPendiente[];
   });
@@ -108,7 +109,8 @@ export function Planificacion({ mesDetalle }: { mesDetalle?: string }) {
     if (!verPendientes) return ev;
     return [...ev, ...pendientes.datos.map((p): Tarjeta => ({
       id: p.id, href: `/presupuestos/${p.id}`, fecha_precision: p.fecha_precision, inicio: p.fecha_evento, fin: p.fecha_fin,
-      cliente: `${p.codigo} · ${p.cliente?.nombre ?? ""}`, tipo: nombreDe(listas.tiposEvento, p.tipo_evento), material: p.material ?? "",
+      // Dos opciones del mismo cliente el mismo día (plan A y plan B) se distinguen por su nombre
+      cliente: [p.codigo, p.cliente?.nombre ?? "", p.opcion_nombre].filter(Boolean).join(" · "), tipo: nombreDe(listas.tiposEvento, p.tipo_evento), material: p.material ?? "",
       lugar: [p.ubicacion, p.provincia].filter(Boolean).join(", "), importe: p.importe !== null ? Number(p.importe) : null, clase: "pendiente",
       avisos: disponible.avisos.get(p.id),
     }))];

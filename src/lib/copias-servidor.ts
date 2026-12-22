@@ -26,7 +26,7 @@ async function todas(q: () => any): Promise<{ data: any[] | null; error: { messa
 }
 
 export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): Promise<DatosCopia> {
-  const [pr, ev, le, co, mv, te, ca, fa, ga, cg, ac, pm, mb] = await Promise.all([
+  const [pr, ev, le, co, mv, te, ca, fa, ga, cg, ac, pm, mb, cl, tc, rc] = await Promise.all([
     todas(() => sb.from("presupuestos").select("*, cliente:clientes(nombre), comercial:comerciales(nombre), intermediario:intermediarios(nombre)")
       .is("deleted_at", null).order("anio").order("numero").order("id")),
     todas(() => sb.from("eventos").select("*, cliente:clientes(nombre), presupuesto:presupuestos(codigo, uds_beduinas, uds_modulares, m2_tarima, uds_sombrillas, material)").is("deleted_at", null).order("fecha_inicio").order("id")),
@@ -42,12 +42,20 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
     sb.from("activos").select("*").order("fecha_compra"),
     sb.from("pyg_manual").select("mes, concepto, importe"),
     todas(() => sb.from("movimientos_banco").select("*, factura:facturas(codigo), recibida:facturas_recibidas(numero, proveedor:proveedores(nombre))").order("fecha").order("id")),
+    todas(() => sb.from("clientes").select("id, nombre, tipo_cliente, notas, contactos(nombre, rol, telefono, email, orden, created_at, deleted_at)")
+      .is("deleted_at", null).order("nombre").order("id")),
+    sb.from("tipos_cliente").select("codigo, nombre"),
+    sb.from("roles_contacto").select("codigo, nombre"),
   ]);
-  for (const r of [pr, ev, le, co, mv, fa, ga, ac, pm, mb]) if (r.error) throw new Error(r.error.message);
+  for (const r of [pr, ev, le, co, mv, fa, ga, ac, pm, mb, cl]) if (r.error) throw new Error(r.error.message);
   const categorias = new Map((cg.data ?? []).map((c) => [c.codigo, c.nombre]));
 
   const tipos = new Map((te.data ?? []).map((t) => [t.codigo, t.nombre]));
   const canales = new Map((ca.data ?? []).map((t) => [t.codigo, t.nombre]));
+  const tiposCliente = new Map((tc.data ?? []).map((t) => [t.codigo, t.nombre]));
+  const roles = new Map((rc.data ?? []).map((t) => [t.codigo, t.nombre]));
+  const presupuestosPor = new Map<string, number>();
+  for (const p of pr.data ?? []) presupuestosPor.set(p.cliente_id, (presupuestosPor.get(p.cliente_id) ?? 0) + 1);
   const activos: (Activo & { notas: string | null })[] = (ac.data ?? []).map((a) => ({ ...a, coste: Number(a.coste), cuota_manual: a.cuota_manual === null ? null : Number(a.cuota_manual) }));
   const pyg = cargarPyg(ev.data ?? [], fa.data ?? [], ga.data ?? [], activos, (pm.data ?? []) as Manual[], tipos, cg.data ?? [], ahora);
   const cobradoPor = new Map<string, number>();
@@ -69,6 +77,17 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
       cobrado: e.presupuesto_id ? cobradoPor.get(e.presupuesto_id) ?? 0 : 0,
     })),
     leads: (le.data ?? []).map((l) => ({ ...l, comercial: uno(l.comercial)?.nombre, canal: canales.get(l.canal) ?? l.canal })),
+    contactos: (cl.data ?? []).flatMap((c) => {
+      const cliente = {
+        cliente: c.nombre, tipo_cliente: tiposCliente.get(c.tipo_cliente) ?? c.tipo_cliente,
+        presupuestos: presupuestosPor.get(c.id) ?? 0, notas: c.notas,
+      };
+      const suyos = ((c.contactos ?? []) as ContactoCopia[]).filter((k) => !k.deleted_at)
+        .sort((a, b) => a.orden - b.orden || a.created_at.localeCompare(b.created_at));
+      return suyos.length
+        ? suyos.map((k) => ({ ...cliente, nombre: k.nombre, rol: roles.get(k.rol ?? "") ?? k.rol, telefono: k.telefono, email: k.email }))
+        : [cliente];
+    }),
     cobros: (co.data ?? []).map((c) => {
       const p = uno(c.presupuesto) as { codigo: string; cliente: unknown } | null;
       return { ...c, codigo: p?.codigo, cliente: (uno(p?.cliente) as { nombre: string } | null)?.nombre };
@@ -110,6 +129,8 @@ export async function cargarDatosCopia(sb: SupabaseClient, ahora = new Date()): 
     }),
   };
 }
+
+type ContactoCopia = { nombre: string; rol: string | null; telefono: string | null; email: string | null; orden: number; created_at: string; deleted_at: string | null };
 
 // P&L de cada año desde 2026 hasta el actual, línea a línea (como la pantalla de Finanzas)
 function cargarPyg(eventos: Fila[], facturas: Fila[], gastos: Fila[], activos: Activo[], manual: Manual[], tipos: Map<string, string>,

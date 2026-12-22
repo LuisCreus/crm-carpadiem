@@ -52,7 +52,7 @@ export function ListaPresupuestos() {
       if (desde && (!p.fecha_evento || p.fecha_evento < desde)) return false;
       if (!palabras.length) return true;
       const pajar = normalizar(
-        [p.codigo, p.numero, p.cliente?.nombre, p.material, p.ubicacion, p.provincia, p.comercial?.nombre,
+        [p.codigo, p.numero, p.cliente?.nombre, p.opcion_nombre, p.material, p.ubicacion, p.provincia, p.comercial?.nombre,
           nombreDe(listas.tiposEvento, p.tipo_evento)].join(" "),
       );
       return palabras.every((w) => pajar.includes(w));
@@ -143,6 +143,7 @@ export function ListaPresupuestos() {
                     </td>
                     <td className="px-3 py-2.5">
                       <Link href={`/presupuestos/${p.id}`} className="font-medium">{p.cliente?.nombre}</Link>
+                      {p.opcion_nombre && <span className="text-muted-foreground"> · {p.opcion_nombre}</span>}
                       <div className="text-xs text-muted-foreground">{nombreDe(listas.tiposEvento, p.tipo_evento)}</div>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{textoFechaEvento(p.fecha_precision, p.fecha_evento, p.fecha_fin)}</td>
@@ -164,7 +165,9 @@ export function ListaPresupuestos() {
                 <Link href={`/presupuestos/${p.id}`} className="block rounded-xl border bg-card p-3.5">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold">{p.codigo}</span>
-                    <span className="min-w-0 flex-1 truncate font-medium">{p.cliente?.nombre}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {p.cliente?.nombre}{p.opcion_nombre && <span className="font-normal text-muted-foreground"> · {p.opcion_nombre}</span>}
+                    </span>
                     <EtiquetaEstado estado={p.estado} />
                   </div>
                   <div className="mt-1 text-[13px] text-muted-foreground">

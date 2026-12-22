@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  avisarSeguro, diaSemana, estadoPago, fechaLimiteSeguro, importeReserva, leerFechaAprox, limpiarNombre,
+  avisarSeguro, clienteConOpcion, diaSemana, estadoPago, fechaLimiteSeguro, importeReserva, leerFechaAprox, limpiarNombre,
   nombreArchivoPresupuesto, nombreHojaMontaje, rutaCarpetaCliente, rutaPdfVersion, textoFechaEvento,
 } from "../negocio";
 
@@ -35,6 +35,19 @@ describe("nombres de archivos", () => {
     expect(nombreArchivoPresupuesto(78, "Carlota Durán", 1, "pdf")).toBe("PRESUPUESTO CD 078 CARLOTA DURÁN V01.pdf");
     expect(nombreArchivoPresupuesto(78, "Carlota Durán", 2, "docx")).toBe("PRESUPUESTO CD 078 CARLOTA DURÁN V02.docx");
     expect(nombreArchivoPresupuesto(13, "ana", 10, "pdf")).toBe("PRESUPUESTO CD 013 ANA V10.pdf");
+  });
+
+  it("una opción con nombre lo lleva detrás del cliente (plan A y plan B); la carpeta sigue siendo la del cliente", () => {
+    expect(nombreArchivoPresupuesto(101, clienteConOpcion("Lucía Herrero", "Plan A"), 1, "docx"))
+      .toBe("PRESUPUESTO CD 101 LUCÍA HERRERO PLAN A V01.docx");
+    expect(nombreArchivoPresupuesto(102, clienteConOpcion("Lucía Herrero", " Plan B "), 2, "pdf"))
+      .toBe("PRESUPUESTO CD 102 LUCÍA HERRERO PLAN B V02.pdf");
+    // Sin nombre de opción, el archivo se llama como siempre
+    expect(clienteConOpcion("Lucía Herrero", null)).toBe("Lucía Herrero");
+    expect(clienteConOpcion("Lucía Herrero", "  ")).toBe("Lucía Herrero");
+    // Lo que no vale en un nombre de archivo se limpia igual que en el cliente
+    expect(nombreArchivoPresupuesto(103, clienteConOpcion("Ana", "Cena / discoteca"), 1, "pdf")).toBe("PRESUPUESTO CD 103 ANA CENA DISCOTECA V01.pdf");
+    expect(rutaCarpetaCliente("dia", "2027-09-25", "Lucía Herrero")).toMatch(/25-09 LUCÍA HERRERO$/);
   });
 
   it("PDF de una versión nueva: mismo Word que la anterior, pero con el número de su versión", () => {

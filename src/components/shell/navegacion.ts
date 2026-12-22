@@ -13,7 +13,7 @@ export const NAV_PRINCIPAL: ItemNav[] = [
   { href: "/planificacion", titulo: "Planificación", icono: CalendarDays },
   { href: "/facturas", titulo: "Facturas", icono: Receipt },
   { href: "/finanzas", titulo: "Finanzas", icono: TrendingUp, soloAdmin: true, socios: true },
-  { href: "/proveedores", titulo: "Contactos", icono: Users, tambien: ["/intermediarios"] },
+  { href: "/clientes", titulo: "Contactos", icono: Users, tambien: ["/intermediarios", "/proveedores"] },
   { href: "/inventario", titulo: "Inventario", icono: Boxes },
 ];
 

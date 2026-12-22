@@ -14,7 +14,7 @@ import {
 } from "@/lib/documentos";
 import type { Presupuesto, Version } from "@/lib/datos/tipos";
 import { formatoEuros, formatoFecha, formatoPorcentaje, leerEuros } from "@/lib/formato";
-import { importeReserva, nombreArchivoPresupuesto, rutaCarpetaCliente } from "@/lib/negocio";
+import { clienteConOpcion, importeReserva, nombreArchivoPresupuesto, rutaCarpetaCliente } from "@/lib/negocio";
 
 const vv = (n: number) => `V${String(n).padStart(2, "0")}`;
 
@@ -123,7 +123,7 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
       const { error: e2 } = await sb.from("presupuesto_versiones").update({
         pdf_storage: ruta,
         pdf_generado_at: new Date().toISOString(),
-        nombre_archivo: ultima.nombre_archivo ?? nombreArchivoPresupuesto(p.numero, cliente, ultima.version, "docx", p.anio),
+        nombre_archivo: ultima.nombre_archivo ?? nombreArchivoPresupuesto(p.numero, clienteConOpcion(cliente, p.opcion_nombre), ultima.version, "docx", p.anio),
       }).eq("id", ultima.id);
       if (e2) return toast.error(e2.message);
       toast.success("PDF subido ✓ · escribe el importe con “Cambiar”");
@@ -143,7 +143,7 @@ export function TarjetaDocumento({ p, versiones }: { p: Presupuesto; versiones: 
 
   // Los importados conservan el nombre que ya tenían en SharePoint
   const nombreUltima = ultima?.nombre_archivo?.replace(/\.(docx|pdf)$/i, "")
-    ?? nombreArchivoPresupuesto(p.numero, cliente, ultima?.version ?? 1, "docx", p.anio).replace(/\.docx$/, "");
+    ?? nombreArchivoPresupuesto(p.numero, clienteConOpcion(cliente, p.opcion_nombre), ultima?.version ?? 1, "docx", p.anio).replace(/\.docx$/, "");
 
   return (
     <section className="rounded-xl border bg-card p-5">

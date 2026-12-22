@@ -193,8 +193,11 @@ export function FichaEvento({ id }: { id: string }) {
               </div>
             </div>
           </Tarjeta>
-          <Tarjeta titulo="Contactos" accion={<Button size="sm" variant="outline" onClick={() => setContacto("nuevo")}>+ Añadir</Button>}>
-            {contactos.length === 0 && <p className="text-sm text-muted-foreground">Sin contactos. Añade la persona con la que habláis.</p>}
+          <Tarjeta titulo="Contactos" accion={<>
+            <Link href={`/clientes/${e.cliente_id}`} className="text-sm">Ficha del cliente</Link>
+            <Button size="sm" variant="outline" onClick={() => setContacto("nuevo")}>+ Añadir</Button>
+          </>}>
+            {contactos.length === 0 && <p className="text-sm text-muted-foreground">Sin contactos. Añade la persona con la que habláis: queda guardada en la ficha del cliente.</p>}
             {contactos.map((c) => (
               <div key={c.id} className="flex items-center gap-3 border-t py-2.5 first:border-0">
                 <div className="min-w-0 flex-1 text-sm">

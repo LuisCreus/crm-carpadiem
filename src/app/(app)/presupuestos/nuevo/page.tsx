@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Nuevo presupuesto" };
 
 export default async function NuevoPresupuestoPage({ searchParams }: PageProps<"/presupuestos/nuevo">) {
   const usuario = await obtenerUsuario();
-  const { lead, duplicar, opcion } = await searchParams;
+  const { lead, duplicar, opcion, cliente } = await searchParams;
   const texto = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
   return (
@@ -17,6 +17,7 @@ export default async function NuevoPresupuestoPage({ searchParams }: PageProps<"
       leadId={texto(lead)}
       duplicarId={texto(duplicar)}
       opcionDeId={texto(opcion)}
+      clienteId={texto(cliente)}
     />
   );
 }

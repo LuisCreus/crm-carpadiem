@@ -28,12 +28,14 @@ export type PresupuestoLista = {
   tipo_evento: string | null;
   created_at: string;
   oportunidad_id: string | null;
+  // Nombre de la opción cuando al cliente se le dan varias («Plan A», «Plan B»…)
+  opcion_nombre: string | null;
   cliente: { id: string; nombre: string } | null;
   comercial: { nombre: string } | null;
 };
 
 export const SELECT_PRESUPUESTO_LISTA =
-  "id, numero, anio, codigo, estado, fecha_precision, fecha_evento, fecha_fin, ubicacion, provincia, material, importe, tipo_evento, created_at, oportunidad_id, cliente:clientes(id, nombre), comercial:comerciales(nombre)";
+  "id, numero, anio, codigo, estado, fecha_precision, fecha_evento, fecha_fin, ubicacion, provincia, material, importe, tipo_evento, created_at, oportunidad_id, opcion_nombre, cliente:clientes(id, nombre), comercial:comerciales(nombre)";
 
 export type Presupuesto = PresupuestoLista & {
   cliente_id: string;

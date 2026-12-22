@@ -181,6 +181,7 @@ export function DialogoDatos({ abierto, cerrar, presupuesto }: Abierto & { presu
     comision_pct: p.comision_pct !== null ? String(p.comision_pct) : "",
     reserva_pct: p.reserva_pct !== null ? String(p.reserva_pct) : "",
     plantilla: p.plantilla,
+    opcion_nombre: p.opcion_nombre ?? "",
   });
   const set = (k: keyof typeof campos, v: string) => setCampos({ ...campos, [k]: v });
   const [cantidades, setCantidades] = useState<Cantidades>(cantidadesDePresupuesto(p));
@@ -204,6 +205,7 @@ export function DialogoDatos({ abierto, cerrar, presupuesto }: Abierto & { presu
       comision_pct: campos.intermediario_id && campos.comision_pct !== "" ? Number(campos.comision_pct) : null,
       reserva_pct: campos.reserva_pct !== "" ? Number(campos.reserva_pct) : null,
       plantilla: campos.plantilla,
+      opcion_nombre: campos.opcion_nombre.trim() || null,
     }).eq("id", p.id);
     if (error) return toast.error(error.message);
     if (p.cliente) {
@@ -301,6 +303,13 @@ export function DialogoDatos({ abierto, cerrar, presupuesto }: Abierto & { presu
               <option value="neutra">Neutra</option>
             </select>
           </Campo>
+          <Campo id="d-opcion" etiqueta="Nombre de la opción (opcional)">
+            <Input id="d-opcion" maxLength={40} placeholder="Plan A, Plan B…" value={campos.opcion_nombre} onChange={(e) => set("opcion_nombre", e.target.value)} />
+          </Campo>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            El nombre de la opción sale junto al número y en el nombre de los documentos que se creen a partir de ahora (los que ya existen conservan el suyo).
+            El nombre del cliente es el de su ficha: si lo cambias aquí, cambia en todos sus presupuestos.
+          </p>
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={cerrar}>Cancelar</Button>
@@ -348,7 +357,7 @@ export function DialogoContacto({ abierto, cerrar, clienteId, contacto }: Abiert
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={cerrar}>Cancelar</Button>
-          <Button type="submit" form="form-contacto" disabled={enCurso}>Añadir</Button>
+          <Button type="submit" form="form-contacto" disabled={enCurso}>{contacto ? "Guardar" : "Añadir"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

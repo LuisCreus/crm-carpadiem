@@ -1,5 +1,5 @@
 // Copia de seguridad del CRM en Excel: una foto para consultar, no para editar.
-// Hojas: Presupuestos, Eventos, Leads, Cobros, Facturas, Gastos, Material, P&L, Equipos y Banco.
+// Hojas: Presupuestos, Eventos, Leads, Contactos, Cobros, Facturas, Gastos, Material, P&L, Equipos y Banco.
 
 import ExcelJS from "exceljs";
 
@@ -8,6 +8,7 @@ export type DatosCopia = {
   presupuestos: Fila[];
   eventos: Fila[];
   leads: Fila[];
+  contactos: Fila[];
   cobros: Fila[];
   facturas: Fila[];
   gastos: Fila[];
@@ -25,6 +26,7 @@ const HOJAS: { nombre: string; clave: keyof DatosCopia; columnas: Columna[] }[] 
       { titulo: "Nº", clave: "codigo", ancho: 9 },
       { titulo: "Año", clave: "anio", ancho: 7, tipo: "numero" },
       { titulo: "Cliente", clave: "cliente", ancho: 32 },
+      { titulo: "Opción", clave: "opcion_nombre", ancho: 14 },
       { titulo: "Estado", clave: "estado", ancho: 15 },
       { titulo: "Tipo de evento", clave: "tipo_evento", ancho: 16 },
       { titulo: "Fecha evento", clave: "fecha_evento", ancho: 13, tipo: "fecha" },
@@ -78,6 +80,19 @@ const HOJAS: { nombre: string; clave: keyof DatosCopia; columnas: Columna[] }[] 
       { titulo: "Próxima acción", clave: "proxima_accion_fecha", ancho: 13, tipo: "fecha" },
       { titulo: "Acción", clave: "proxima_accion_texto", ancho: 26 },
       { titulo: "Comentarios", clave: "comentarios", ancho: 32 },
+    ],
+  },
+  {
+    // La agenda: una fila por contacto (el cliente sin contactos sale en una fila con sus datos)
+    nombre: "Contactos", clave: "contactos", columnas: [
+      { titulo: "Cliente", clave: "cliente", ancho: 32 },
+      { titulo: "Tipo de cliente", clave: "tipo_cliente", ancho: 16 },
+      { titulo: "Contacto", clave: "nombre", ancho: 26 },
+      { titulo: "Rol", clave: "rol", ancho: 16 },
+      { titulo: "Teléfono", clave: "telefono", ancho: 15 },
+      { titulo: "Email", clave: "email", ancho: 30 },
+      { titulo: "Presupuestos", clave: "presupuestos", ancho: 12, tipo: "numero" },
+      { titulo: "Notas del cliente", clave: "notas", ancho: 36 },
     ],
   },
   {

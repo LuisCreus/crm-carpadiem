@@ -19,6 +19,8 @@ export const NOMBRES_CAMPO: Record<string, string> = {
   ubicacion: "Ubicación",
   provincia: "Provincia",
   reserva_pct: "% de reserva",
+  opcion_nombre: "Nombre de la opción",
+  tipo_cliente: "Tipo de cliente",
 };
 
 export const NOMBRES_ACCION: Record<string, string> = {
