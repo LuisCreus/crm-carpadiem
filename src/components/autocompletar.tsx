@@ -5,12 +5,10 @@
 
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Input } from "@/components/ui/input";
+import { filtrarSugerencias, type Sugerencia } from "@/lib/sugerencias";
 import { cn } from "@/lib/utils";
 
-// «buscar»: texto por el que también se encuentra la sugerencia, sin pintarlo (un teléfono sin espacios, un email…)
-export type Sugerencia = { id: string; texto: string; detalle?: string; buscar?: string };
-
-const normalizar = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+export type { Sugerencia };
 
 export function Autocompletar({ id, valor, onTexto, onElegir, sugerencias, placeholder, required, autoFocus, max = 8, minimo = 0, etiqueta, tipo, claseLista, preseleccionar = true }: {
   id?: string;
@@ -38,14 +36,8 @@ export function Autocompletar({ id, valor, onTexto, onElegir, sugerencias, place
   const [activa, setActiva] = useState(primera);
   const lista = useId();
 
-  // Coinciden todas las palabras escritas, en cualquier orden y sin importar tildes
-  const filtradas = useMemo(() => {
-    if (valor.trim().length < minimo) return [];
-    const palabras = normalizar(valor).split(/\s+/).filter(Boolean);
-    return sugerencias
-      .filter((s) => palabras.every((p) => normalizar(`${s.texto} ${s.detalle ?? ""} ${s.buscar ?? ""}`).includes(p)))
-      .slice(0, max);
-  }, [valor, sugerencias, max, minimo]);
+  // Todas las palabras escritas, en cualquier orden y sin importar tildes; primero las que coinciden por el nombre
+  const filtradas = useMemo(() => filtrarSugerencias(sugerencias, valor, max, minimo), [valor, sugerencias, max, minimo]);
 
   function elegir(s: Sugerencia) {
     onElegir(s);

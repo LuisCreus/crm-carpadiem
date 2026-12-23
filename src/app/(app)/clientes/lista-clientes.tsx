@@ -38,7 +38,7 @@ export function ListaClientes() {
 
       {agenda.clientes.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Input className="max-w-sm" type="search" aria-label="Buscar en la agenda" placeholder="Buscar por nombre, teléfono, email o nº de presupuesto"
+          <Input className="max-w-md" type="search" aria-label="Buscar en la agenda" placeholder="Buscar por nombre, teléfono, email o nº de presupuesto"
             value={buscar} onChange={(e) => setBuscar(e.target.value)} />
           <span className="text-[13px] text-muted-foreground">
             {buscar.trim() ? `${lista.length} de ${agenda.clientes.length} clientes` : `${agenda.clientes.length} clientes · ${contactos} contactos`}
